@@ -1,58 +1,42 @@
 <!--
   This file is the About page. "npm run build" renders it into /about.
 
-  meta: {"title":"Ahmed Abdelgelel","description":"Software engineer in Cairo who turns real workflows into simple, reliable products, with clear communication and ownership from discovery through deployment."}
+  meta: {"title":"Ahmed Abdelgelel","description":"Ahmed Abdelgelel on designing backends, working with customers through launch, and deciding what work to hand off to an agent."}
 -->
 
 ![Ahmed Abdelgelel](/assets/img/ahmed.jpg)
 
-I'm a software engineer in Cairo who likes owning the whole problem, not just the ticket. Good
-software starts with understanding what people are trying to accomplish, then turning that into a
-simple, reliable system: clear data models, thoughtful interfaces, useful feedback, measured
-performance, and behavior that remains understandable when something fails. I care about the technical
-details, but I care about them because they make a product useful to someone.
-
-That is why forward-deployed engineering is a natural extension of my work. I can enter a customer's
-workflow, ask the questions that expose the real constraint, translate between their team and the
-technical implementation, and stay responsible through deployment and iteration. The stack changes
-from one problem to another; the standard does not: honest trade-offs, measurable outcomes, clear
-communication, and software the customer can keep using after I leave.
+I'm a software engineer in Cairo. I enjoy backend work most when it starts with a real
+conversation. Ask someone to walk you through how an order gets fulfilled and you’ll usually
+hear about the step they do by hand or the exception everyone on the team knows about.
+That’s the part I want to understand before I draw anything.
 
 ## Working inside a team
 
-The work I remember is never the architecture diagram. It's the week after launch. The data doesn't
-look like the sample. A provider rate-limits you on a Friday. Someone calls because the invoice total
-is off by one cent and it has to be right before Monday.
+The part I remember is the week after launch. The data doesn’t look like the sample, and a
+one-cent difference on an invoice can hold up someone’s day. I’ve built an order system from
+scratch and been the only backend engineer working with a workshop in another country. In
+both cases, what people told me after launch changed how I understood the work.
 
-It means being the engineer on that side of the table. You sit with the customer's team, you write
-the software against their data, and you're the one who gets called when it breaks. It's less glamorous than it sounds, which is probably why I'm good at it.
+## Forward-deployed engineering
 
-I've done it under different titles. At Penta Studio I was the backend for several client products at
-once, and the person on the call when scope moved. At Amen Stories the product had no backend, so I
-built one: cart, Stripe, order flows, EPUB generation, artist workflows, admin roles, and then the
-parts nobody planned for. At Naqaa Al-Ain I was the only engineer between Cairo and a workshop in
-Saudi Arabia. I wrote the orders, invoices, payments and the OCR that reads receipts, and I answered
-the questions about them afterwards.
-
-The AI work is the same job with less predictable dependencies. Relay taught me to treat tenant
-boundaries, cache policy, provider failure, and decision evidence as product features rather than
-implementation details. A model returning a good answer once is a demo; a system that can explain and
-repeat that result inside a customer's constraints is software.
-
-That is how I want to work as a forward-deployed engineer: learn the real workflow, ship into its
-constraints, measure whether the system helped, and remain on the hook when it breaks.
+I want to work directly with the people who use what I build. I’d follow a real request
+through their workflow, then agree with the team on one change worth shipping. I’d test it
+on their data and stay through rollout to see whether it saves them work. Before handing it
+over, I’d walk the team through how to run it and what to check if it breaks.
 
 ## Agents, briefly
 
-I build agents that call tools: MCP servers, tool loops, guardrails, and the evals that show whether a
-change helped or hurt. The gateway work pays for itself here. A retry against the cache is free. A
-retry against the provider is not.
+I start with the piece of work I’d be comfortable handing off. Then I work out what the
+agent can do on its own, which decisions need approval, and what a person should be able to
+see if they need to take over. I test the awkward cases first. They tell me what I’d trust
+the agent with next.
 
 ## How I work
 
-I'd rather write the retry logic first and find out on Monday that I didn't need it than ship a clever
-abstraction and find out in production. I test before I quote a number. I leave notes behind, because
-I don't want the next person to have to call me.
+When I’m deciding between two designs, I picture the person who has to fix the system on
+Friday afternoon. Can they see what happened? Can they retry a step without charging someone
+twice? I want to answer those questions while I’m building. I test before I quote a number,
+and I write down the decisions I’d want the next engineer to have.
 
-I studied computer science at Mansoura University and worked as a software engineer at Penta Studio in Cairo, which is where
-most of this happened.
+I studied computer science at Mansoura University.

@@ -551,10 +551,11 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
   position: absolute;
   inset: -4.75rem -4.5rem;
   background: radial-gradient(
-    ellipse 52% 46% at 48% 48%,
-    var(--bio-vignette) 0%,
-    color-mix(in srgb, var(--bio-vignette) 58%, transparent) 44%,
-    transparent 74%
+    ellipse closest-side at center,
+    var(--bio-vignette) 34%,
+    color-mix(in srgb, var(--bio-vignette) 88%, transparent) 60%,
+    color-mix(in srgb, var(--bio-vignette) 50%, transparent) 85%,
+    transparent 100%
   );
   pointer-events: none;
   z-index: -1;
@@ -606,15 +607,10 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 
 .bio-primary {
   margin-top: 1.25rem;
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 1.42;
+  font-size: 1rem;
+  font-weight: 400;
+  line-height: 1.55;
   color: var(--ink);
-  letter-spacing: -0.015em;
-}
-
-[dir='rtl'] .bio-primary {
-  letter-spacing: 0;
 }
 
 .bio-secondary {
@@ -1581,7 +1577,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
   }
 
   .identity-col::before {
-    inset: -3rem -1rem;
+    inset: -3rem -4rem;
   }
 
   .tabs-bar {

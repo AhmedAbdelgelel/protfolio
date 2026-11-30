@@ -113,8 +113,6 @@ const copy =
     ? {
         inThisPost: 'في هذا المقال',
         github: 'github',
-        authorNote:
-          'مهندس برمجيات في القاهرة أتولى المشكلة كاملة لا التذكرة فقط — أبني أنظمة الباك إند، وخوادم MCP، ووكلاء استدعاء الأدوات، وبوابات النماذج المحكومة بالسياسات داخل قيود العملاء الحقيقية.',
         moreAboutMe: 'المزيد عني ←',
         backPortfolio: '→ العودة إلى البورتفوليو',
         moreNotes: 'ملاحظات هندسية أخرى'
@@ -122,8 +120,6 @@ const copy =
     : {
         inThisPost: 'in this post',
         github: 'github',
-        authorNote:
-          'software engineer in cairo who owns the whole problem, not just the ticket — building production backends, mcp servers, tool-calling agents, and policy-gated llm gateways inside real client constraints.',
         moreAboutMe: 'more about me →',
         backPortfolio: '← portfolio',
         moreNotes: 'more engineering notes'
@@ -222,7 +218,7 @@ const copy =
       />
       <div class="post-author-card__body">
         <p class="post-author-card__name">{authorLabel}</p>
-        <p class="post-author-card__note">{copy.authorNote}</p>
+        <p class="post-author-card__note">{portfolio.meta.description}</p>
         <div class="post-author-card__actions">
           <a href={localePath(lang, '/about/')} class="blog-btn blog-btn--accent">
             {copy.moreAboutMe}

@@ -107,19 +107,19 @@ export const contactInfo = {
 
 const en: PortfolioContent = {
   meta: {
-    title: 'ahmed abdelgelel — forward-deployed & agentic systems engineer',
+    title: 'ahmed abdelgelel — backend-focused software engineer',
     description:
-      'software engineer in cairo owning the whole problem from discovery through deployment — building production backends, mcp servers, tool-calling agents, evals, and policy-gated llm gateways.',
-    jobTitle: 'Forward-Deployed Software Engineer — Agentic AI & Backend Systems'
+      'software engineer in cairo. i design backend systems and work with the teams that use them. i’m moving toward forward-deployed engineering and agentic systems.',
+    jobTitle: 'Backend-Focused Software Engineer'
   },
   identity: {
     name: 'ahmed abdelgelel',
-    role: 'forward-deployed & agentic systems engineer · cairo',
+    role: 'software engineer · backend · cairo',
     status: 'open to forward-deployed engineering roles',
     bioPrimary:
-      'i own the whole problem, not just the ticket — entering a customer’s workflow, exposing the real constraint, and turning it into simple, reliable software they can keep running after i leave.',
+      'i like turning the rules a team carries around in their heads into decisions the system can handle. when a job stops halfway through, i work out what can safely run again and what someone needs to know to take over.',
     bioSecondary:
-      'i build production backends and agentic systems: mcp servers, tool loops, guardrails, evals, and policy-gated llm gateways. a model returning a good answer once is a demo; a system that explains and repeats it under real constraints is software.'
+      'i want to do more of that work side by side with customers as a forward-deployed engineer. i’m building agentic systems with a similar question in mind. when an agent does something on someone’s behalf, how will they know what it did and when they need to step in?'
   },
   controls: {
     resume: 'resume',
@@ -275,19 +275,19 @@ const en: PortfolioContent = {
 
 const ar: PortfolioContent = {
   meta: {
-    title: 'أحمد عبد الجليل — مهندس أنظمة وكلاء ذكاء اصطناعي وهندسة ميدانية',
+    title: 'أحمد عبد الجليل — مهندس برمجيات يركّز على الباك إند',
     description:
-      'مهندس برمجيات في القاهرة أتولى المشكلة كاملة من الفهم حتى النشر — أبني أنظمة باك إند، وخوادم MCP، ووكلاء استدعاء الأدوات، والتقييمات، وبوابات النماذج المحكومة بالسياسات.',
-    jobTitle: 'مهندس برمجيات وهندسة ميدانية — أنظمة الوكلاء والباك إند'
+      'مهندس برمجيات في القاهرة. أصمّم أنظمة الباك إند وأعمل مع الفرق التي تستخدمها. أتجه نحو الهندسة الميدانية وأنظمة الوكلاء.',
+    jobTitle: 'مهندس برمجيات يركّز على الباك إند'
   },
   identity: {
     name: 'أحمد عبد الجليل',
-    role: 'مهندس أنظمة وكلاء وباك إند · هندسة ميدانية · القاهرة',
+    role: 'مهندس برمجيات · باك إند · القاهرة',
     status: 'متاح لأدوار الهندسة الميدانية مع العملاء',
     bioPrimary:
-      'أتولّى المشكلة كاملة لا المهمة المكتوبة في التذكرة فقط — أدخل سير عمل العميل، أكشف القيد الحقيقي، وأحوّله إلى نظام بسيط وموثوق يستطيع العميل الاستمرار في استخدامه بعد رحيلي.',
+      'أحب أن أفهم القواعد التي يعرفها الفريق من واقع شغله اليومي وأحوّلها إلى قرارات يتعامل معها النظام. لو توقّفت عملية في منتصفها، أحدّد ما يمكن إعادته بأمان وما يحتاج الشخص إلى معرفته ليكمل العمل.',
     bioSecondary:
-      'أبني أنظمة باك إند ووكلاء ذكاء اصطناعي للإنتاج: خوادم MCP، وحلقات استدعاء الأدوات، وحدود الحماية، والتقييمات، وبوابات النماذج المحكومة بالسياسات. ردّ جيد مرة واحدة عرض تجريبي؛ أما النظام الذي يفسّر النتيجة ويكرّرها داخل قيود العميل فهذا هو البرنامج.'
+      'أريد أن أعمل بهذه الطريقة عن قرب مع العملاء كمهندس ميداني. وفي بناء أنظمة الوكلاء يشغلني سؤال قريب من ذلك. عندما يتصرّف الوكيل نيابة عن شخص، كيف يعرف هذا الشخص ما فعله الوكيل ومتى عليه أن يتدخّل؟'
   },
   controls: {
     resume: 'السيرة',

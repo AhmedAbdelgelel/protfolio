@@ -16,7 +16,7 @@ export const localesInfo = {
 
 const en = {
   personName: 'Ahmed Abdelgelel',
-  jobTitle: 'Forward-Deployed Software Engineer — Agentic AI & Backend Systems',
+  jobTitle: 'Backend-Focused Software Engineer',
   navWork: 'Work',
   navAbout: 'About',
   navContact: 'Contact',
@@ -27,16 +27,16 @@ const en = {
   themeSystem: 'Follow the system',
   themeLight: 'Light',
   themeDark: 'Dark',
-  homeTitle: 'Ahmed Abdelgelel — Forward-Deployed & Agentic Systems Engineer',
+  homeTitle: 'Ahmed Abdelgelel — Backend-Focused Software Engineer',
   homeDescription:
-    'Software engineer in Cairo owning the whole problem from discovery through deployment — building production backends, MCP servers, tool-calling agents, evals, and policy-gated LLM gateways.',
+    'Software engineer in Cairo. I design backend systems and work with the teams that use them. I’m moving toward forward-deployed engineering and agentic systems.',
   homeIntro:
-    'Software engineer in Cairo who owns the whole problem, not just the ticket — entering client workflows, building production backends and agentic AI systems, and staying until they run without me.',
+    'I’m a software engineer in Cairo, and most of my work is on the backend. I like working out how a team gets things done, then building systems they can understand and pick up when something goes wrong.',
   homeMore: 'More about me',
   aboutHeading: 'About',
   aboutTitle: 'Ahmed Abdelgelel',
   aboutDescription:
-    'Software engineer in Cairo who turns real workflows into simple, reliable products, with clear communication and ownership from discovery through deployment.',
+    'Ahmed Abdelgelel on designing backends, working with customers through launch, and deciding what work to hand off to an agent.',
   onThisPage: 'On this page',
   playFlow: 'Play the flow',
   pauseFlow: 'Pause',
@@ -47,7 +47,7 @@ const en = {
 
 const ar = {
   personName: 'أحمد عبد الجليل',
-  jobTitle: 'مهندس برمجيات وهندسة ميدانية — أنظمة الوكلاء والباك إند',
+  jobTitle: 'مهندس برمجيات يركّز على الباك إند',
   navWork: 'أعمالي',
   navAbout: 'عني',
   navContact: 'تواصل',
@@ -58,16 +58,16 @@ const ar = {
   themeSystem: 'حسب النظام',
   themeLight: 'فاتح',
   themeDark: 'غامق',
-  homeTitle: 'أحمد عبد الجليل — مهندس أنظمة وكلاء ذكاء اصطناعي وهندسة ميدانية',
+  homeTitle: 'أحمد عبد الجليل — مهندس برمجيات يركّز على الباك إند',
   homeDescription:
-    'مهندس برمجيات في القاهرة أتولى المشكلة كاملة من الفهم حتى النشر — أبني أنظمة باك إند، وخوادم MCP، ووكلاء استدعاء الأدوات، والتقييمات، وبوابات النماذج المحكومة بالسياسات.',
+    'مهندس برمجيات في القاهرة. أصمّم أنظمة الباك إند وأعمل مع الفرق التي تستخدمها. أتجه نحو الهندسة الميدانية وأنظمة الوكلاء.',
   homeIntro:
-    'مهندس برمجيات في القاهرة أتولى المشكلة كاملة لا المهمة المكتوبة في التذكرة فقط — أدخل سير عمل العميل، أبني أنظمة الباك إند ووكلاء الذكاء الاصطناعي للإنتاج، وأبقى معها إلى أن تعمل من دوني.',
+    'أنا مهندس برمجيات في القاهرة، ومعظم شغلي في الباك إند. أحب أن أفهم كيف ينجز الفريق شغله، ثم أبني نظامًا يستطيع الفريق فهمه والتدخّل عندما يتعطّل شيء.',
   homeMore: 'المزيد عني',
   aboutHeading: 'نبذة عني',
   aboutTitle: 'أحمد عبد الجليل',
   aboutDescription:
-    'مهندس برمجيات في القاهرة أحوّل سير العمل الحقيقي إلى منتجات بسيطة وموثوقة، بتواصل واضح ومسؤولية من الاكتشاف حتى النشر.',
+    'أحمد عبد الجليل يكتب عن تصميم الباك إند والعمل مع العملاء حتى الإطلاق وكيف يحدّد المهام التي يمكن إسنادها إلى وكيل.',
   onThisPage: 'في هذه الصفحة',
   playFlow: 'شغّل المسار',
   pauseFlow: 'إيقاف',
