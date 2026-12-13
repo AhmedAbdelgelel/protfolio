@@ -1,625 +1,228 @@
 /**
- * Architecture maps for the case studies.
+ * Code-verified static Excalidraw system architecture diagrams for the case studies.
  *
- * Each project uses its own non-grid topology with explicit semantic node kinds, multi-zone
- * swimlane frames, orthogonal waypoints for feedback/safety rails, and scenario presets.
- * Flow copy and mono traces come from flows.ts (localized); `steps` ties each step to the
- * nodes it lights and the exact edges it animates.
+ * Each diagram models the real chronological lifecycle as sequential phases and
+ * numbered steps verified directly against the project source repositories.
  */
-export type NodeKind =
-  | 'client'
-  | 'service'
-  | 'store'
-  | 'gate'
-  | 'queue'
-  | 'worker'
-  | 'external'
-  | 'stream';
+
+export type NodeKind = 'pill' | 'box' | 'dashed' | 'db';
+
+export interface ArchPhase {
+  label: string;
+  y: number;
+  dividerY?: number;
+}
 
 export interface ArchNode {
   id: string;
-  label: string;
-  sub?: string;
-  x: number;
-  y: number;
-  w?: number;
-  h?: number;
-  kind?: NodeKind;
-  tag?: string;
-}
-
-export interface ArchFrame {
+  step: string;
   x: number;
   y: number;
   w: number;
   h: number;
+  kind: NodeKind;
   label: string;
-  tone?: 'subtle' | 'accent';
+  sub?: string;
 }
-
-export type EdgeSide = 'l' | 'r' | 't' | 'b';
 
 export interface ArchEdge {
-  from: string;
-  to: string;
-  fromSide?: EdgeSide;
-  toSide?: EdgeSide;
-  fromDx?: number;
-  toDx?: number;
-  fromDy?: number;
-  toDy?: number;
-  waypoints?: Array<{ x: number; y: number }>;
+  pts: Array<[number, number]>;
   label?: string;
-  labelPos?: { x: number; y: number };
+  lx?: number;
+  ly?: number;
   dashed?: boolean;
-  variant?: 'primary' | 'branch' | 'feedback';
 }
-
-export interface ArchScenario {
-  id: string;
-  labelEn: string;
-  labelAr: string;
-  stepIndex: number;
-  badge?: string;
-}
-
-export interface ArchStepState {
-  /** Active nodes for this step. The first is the primary focus; the rest are co-active. */
-  nodes: string[];
-  /** Directed edges `[from, to]` that light up and animate on this step. */
-  edges?: Array<[string, string]>;
-}
-
-export type Accent = 'blue' | 'amber' | 'emerald' | 'rose';
 
 export interface ArchGraph {
+  id: string;
+  titleEn: string;
+  titleAr: string;
+  sub: string;
   width: number;
   height: number;
-  accent: Accent;
-  frames?: ArchFrame[];
+  phases: ArchPhase[];
   nodes: ArchNode[];
   edges: ArchEdge[];
-  scenarios?: ArchScenario[];
-  /** 1-to-1 with `flow.steps`. */
-  steps: ArchStepState[];
 }
 
-const NODE_H = 64;
-
+// Verified against AhmedAbdelgelel/Relay/src/api/routes/chat.ts + responseNormalizer.ts
 const relay: ArchGraph = {
-  width: 940,
-  height: 440,
-  accent: 'blue',
-  frames: [
-    { x: 12, y: 32, w: 128, h: 120, label: 'Ingress', tone: 'subtle' },
-    { x: 162, y: 32, w: 382, h: 120, label: 'Hot Exact Path (<2ms)', tone: 'accent' },
-    { x: 178, y: 172, w: 590, h: 112, label: 'Semantic & Policy Plane', tone: 'subtle' },
-    { x: 492, y: 308, w: 420, h: 112, label: 'Upstream Resilience', tone: 'subtle' }
+  id: 'relay',
+  titleEn: 'System architecture',
+  titleAr: 'معمارية النظام ومسار الطلب',
+  sub: 'POST /v1/chat/completions · exact + semantic cache · response normalization at the end',
+  width: 980,
+  height: 468,
+  phases: [
+    { label: 'Phase 1 · Ingress & Exact Cache (L1)', y: 24 },
+    { label: 'Phase 2 · Semantic Lookup (L2)', y: 184, dividerY: 165 },
+    { label: 'Phase 3 · Upstream & Normalize', y: 346, dividerY: 327 }
   ],
   nodes: [
-    { id: 'client', label: 'Client', sub: 'OpenAI SDK', x: 76, y: 100, w: 112, kind: 'client', tag: 'SDK' },
-    { id: 'normalizer', label: 'Normalizer', sub: 'body + sys hash', x: 246, y: 100, w: 136, kind: 'service', tag: 'SHA-256' },
-    { id: 'exact', label: 'Exact cache', sub: 'Redis / LRU', x: 454, y: 100, w: 148, kind: 'store', tag: '<2ms' },
-    { id: 'reply', label: 'SSE Reply', sub: 'stream + evidence', x: 852, y: 100, w: 116, kind: 'stream', tag: 'SSE' },
-    { id: 'embed', label: 'ONNX Embed', sub: 'in-process vec', x: 254, y: 236, w: 132, kind: 'worker', tag: '384-d' },
-    { id: 'pgvector', label: 'pgvector', sub: 'tenant + model', x: 448, y: 236, w: 140, kind: 'store', tag: 'HNSW' },
-    { id: 'gate', label: 'Policy gate', sub: 'pure decision', x: 682, y: 236, w: 140, kind: 'gate', tag: '6 rules' },
-    { id: 'singleflight', label: 'Single-flight', sub: 'coalesce key', x: 632, y: 372, w: 136, kind: 'queue', tag: '50->1' },
-    { id: 'providers', label: 'Providers', sub: 'retry + breaker', x: 830, y: 372, w: 136, kind: 'external', tag: 'circuit' }
+    // Phase 1 (y = 82)
+    { id: 'client', step: '1', x: 74, y: 82, w: 112, h: 56, kind: 'pill', label: 'Client', sub: 'OpenAI SDK' },
+    { id: 'lane', step: '2', x: 244, y: 82, w: 146, h: 56, kind: 'box', label: 'Lane Guard', sub: 'API key · BYO cred' },
+    { id: 'validator', step: '3', x: 444, y: 82, w: 158, h: 56, kind: 'box', label: 'Zod Validator', sub: 'strict · SHA-256 key' },
+    { id: 'exact', step: '4', x: 656, y: 82, w: 156, h: 60, kind: 'db', label: 'Exact Cache (L1)', sub: 'Redis / LRU · !stream' },
+
+    // Phase 2 (y = 242)
+    { id: 'embed', step: '5', x: 244, y: 242, w: 148, h: 56, kind: 'box', label: 'ONNX Embed', sub: 'LRU (512) + local' },
+    { id: 'vector', step: '6', x: 444, y: 242, w: 158, h: 60, kind: 'db', label: 'Vector Store (L2)', sub: 'pgvector · scoped' },
+    { id: 'gate', step: '7', x: 656, y: 242, w: 156, h: 56, kind: 'box', label: 'Policy Gate', sub: '>=0.95 · lexical' },
+    { id: 'reply', step: '12', x: 882, y: 242, w: 138, h: 58, kind: 'pill', label: 'Client Reply', sub: 'JSON / SSE · /metrics' },
+
+    // Phase 3 (y = 404)
+    { id: 'flight', step: '8', x: 244, y: 404, w: 148, h: 56, kind: 'box', label: 'Single-Flight', sub: '50 misses -> 1 call' },
+    { id: 'providers', step: '9', x: 444, y: 404, w: 158, h: 56, kind: 'dashed', label: 'LLM Providers', sub: 'fallback + breaker' },
+    { id: 'normalizer', step: '10', x: 656, y: 404, w: 170, h: 56, kind: 'box', label: 'Response Normalizer', sub: 'markdown · raw reason' },
+    { id: 'cachewrite', step: '11', x: 882, y: 404, w: 138, h: 56, kind: 'box', label: 'Cache Fill', sub: 'save L1 + L2' }
   ],
   edges: [
-    { from: 'client', to: 'normalizer', fromSide: 'r', toSide: 'l' },
-    { from: 'normalizer', to: 'exact', fromSide: 'r', toSide: 'l' },
-    {
-      from: 'exact',
-      to: 'reply',
-      fromSide: 'r',
-      toSide: 'l',
-      label: 'exact hit',
-      labelPos: { x: 662, y: 88 }
-    },
-    {
-      from: 'exact',
-      to: 'embed',
-      fromSide: 'b',
-      fromDx: -20,
-      toSide: 'l',
-      waypoints: [
-        { x: 434, y: 162 },
-        { x: 156, y: 162 },
-        { x: 156, y: 236 }
-      ],
-      label: 'miss',
-      labelPos: { x: 156, y: 198 },
-      dashed: true,
-      variant: 'branch'
-    },
-    {
-      from: 'embed',
-      to: 'pgvector',
-      fromSide: 'r',
-      toSide: 'l',
-      label: 'vector',
-      labelPos: { x: 349, y: 222 }
-    },
-    {
-      from: 'pgvector',
-      to: 'gate',
-      fromSide: 'r',
-      toSide: 'l',
-      label: 'candidate',
-      labelPos: { x: 565, y: 222 }
-    },
-    {
-      from: 'gate',
-      to: 'reply',
-      fromSide: 'r',
-      toSide: 'b',
-      toDx: -16,
-      waypoints: [{ x: 836, y: 236 }],
-      label: 'reuse pass',
-      labelPos: { x: 794, y: 222 }
-    },
-    {
-      from: 'gate',
-      to: 'singleflight',
-      fromSide: 'b',
-      fromDx: 10,
-      toSide: 't',
-      toDx: 60,
-      label: 'reject',
-      labelPos: { x: 692, y: 294 },
-      dashed: true,
-      variant: 'branch'
-    },
-    {
-      from: 'singleflight',
-      to: 'providers',
-      fromSide: 'r',
-      toSide: 'l',
-      label: '50->1',
-      labelPos: { x: 731, y: 358 }
-    },
-    {
-      from: 'providers',
-      to: 'reply',
-      fromSide: 't',
-      fromDx: 38,
-      toSide: 'b',
-      toDx: 16,
-      label: 'SSE',
-      labelPos: { x: 868, y: 274 }
-    },
-    {
-      from: 'providers',
-      to: 'exact',
-      fromSide: 'r',
-      toSide: 't',
-      waypoints: [
-        { x: 924, y: 372 },
-        { x: 924, y: 14 },
-        { x: 454, y: 14 }
-      ],
-      label: 'cache fill',
-      labelPos: { x: 700, y: 14 },
-      dashed: true,
-      variant: 'feedback'
-    }
-  ],
-  scenarios: [
-    { id: 'exact-hit', labelEn: 'Exact hit', labelAr: 'إصابة مطابقة', stepIndex: 2, badge: '<2ms' },
-    { id: 'semantic-reuse', labelEn: 'Semantic reuse', labelAr: 'إعادة استخدام دلالي', stepIndex: 4, badge: '6 rules' },
-    { id: 'miss-coalesce', labelEn: 'Miss + coalesce', labelAr: 'فوات + دمج', stepIndex: 5, badge: '50->1' }
-  ],
-  steps: [
-    // 01 Request: an OpenAI-compatible request arrives
-    { nodes: ['client', 'normalizer'], edges: [['client', 'normalizer']] },
-    // 02 Fingerprint: the request is hashed, the prompt fingerprinted
-    { nodes: ['normalizer', 'exact'], edges: [['client', 'normalizer'], ['normalizer', 'exact']] },
-    // 03 Exact hit: an exact hit never reaches a model
-    { nodes: ['exact', 'reply'], edges: [['normalizer', 'exact'], ['exact', 'reply']] },
-    // 04 Semantic search: a miss becomes a vector search
-    { nodes: ['embed', 'pgvector', 'exact'], edges: [['exact', 'embed'], ['embed', 'pgvector']] },
-    // 05 Policy gate: the proposal has to pass the gate
-    { nodes: ['gate', 'pgvector', 'reply'], edges: [['pgvector', 'gate'], ['gate', 'reply']] },
-    // 06 Upstream: one call upstream, streamed back with its evidence
-    {
-      nodes: ['singleflight', 'providers', 'reply', 'exact'],
-      edges: [
-        ['gate', 'singleflight'],
-        ['singleflight', 'providers'],
-        ['providers', 'reply'],
-        ['providers', 'exact']
-      ]
-    }
+    { pts: [[130, 82], [171, 82]] },
+    { pts: [[317, 82], [365, 82]] },
+    { pts: [[523, 82], [578, 82]], label: 'key', lx: 551, ly: 70 },
+    { pts: [[734, 82], [882, 82], [882, 213]], label: 'L1 HIT', lx: 814, ly: 70 },
+    { pts: [[656, 112], [656, 144], [244, 144], [244, 214]], label: 'L1 miss (fail-open)', lx: 448, ly: 133, dashed: true },
+
+    { pts: [[318, 242], [365, 242]], label: 'vec', lx: 342, ly: 230 },
+    { pts: [[523, 242], [578, 242]], label: 'top-k', lx: 551, ly: 230 },
+    { pts: [[734, 242], [813, 242]], label: 'L2 HIT', lx: 774, ly: 230 },
+    { pts: [[656, 270], [656, 304], [244, 304], [244, 376]], label: 'miss / reject', lx: 448, ly: 293, dashed: true },
+
+    { pts: [[318, 404], [365, 404]], label: '1 req', lx: 342, ly: 392 },
+    { pts: [[523, 404], [571, 404]], label: 'raw', lx: 547, ly: 392 },
+    { pts: [[741, 404], [813, 404]], label: 'clean', lx: 777, ly: 392 },
+    { pts: [[882, 376], [882, 271]], label: 'reply', lx: 910, ly: 324 }
   ]
 };
 
+// Verified against AhmedAbdelgelel/Cache-engine (app.js, cacheService, zsetService, LRUCache, ZSet)
 const cache: ArchGraph = {
-  width: 940,
-  height: 440,
-  accent: 'amber',
-  frames: [
-    { x: 12, y: 38, w: 300, h: 356, label: 'Ingress & Guard', tone: 'subtle' },
-    { x: 378, y: 38, w: 410, h: 124, label: 'O(1) Dual-Structure Core', tone: 'accent' },
-    { x: 326, y: 186, w: 328, h: 114, label: 'Dual TTL Clocks', tone: 'subtle' },
-    { x: 670, y: 186, w: 230, h: 222, label: 'Byte Cap & Eviction', tone: 'subtle' }
+  id: 'smart-cache-engine',
+  titleEn: 'System architecture',
+  titleAr: 'معمارية النظام ومسار العمليات',
+  sub: 'Express REST API · /cache (LRU + StampedeGuard + TTL + Memory) & /zset (Sorted Sets)',
+  width: 980,
+  height: 468,
+  phases: [
+    { label: 'Phase 1 · Request & Core Lookup', y: 24 },
+    { label: 'Phase 2 · Guard, LRU & Cap', y: 184, dividerY: 165 },
+    { label: 'Phase 3 · ZSet, Expiry & Metrics', y: 346, dividerY: 327 }
   ],
   nodes: [
-    { id: 'caller', label: 'Caller', sub: 'GET · SET · DEL', x: 78, y: 114, w: 114, kind: 'client', tag: 'HTTP/API' },
-    { id: 'router', label: 'Op Router', sub: 'ops + guard', x: 240, y: 114, w: 128, kind: 'service', tag: 'ops' },
-    { id: 'hashmap', label: 'Hash map', sub: 'key -> node', x: 468, y: 114, w: 140, kind: 'store', tag: 'O(1)' },
-    { id: 'lru', label: 'LRU list', sub: 'head <-> tail', x: 696, y: 114, w: 148, kind: 'store', tag: 'doubly' },
-    { id: 'zset', label: 'TTL ZSet', sub: 'expiry index', x: 406, y: 248, w: 132, kind: 'store', tag: 'ZADD' },
-    { id: 'sweeper', label: 'TTL Sweeper', sub: 'budgeted scan', x: 582, y: 248, w: 132, kind: 'worker', tag: 'interval' },
-    { id: 'bytes', label: 'Byte cap', sub: 'mem accounting', x: 804, y: 248, w: 140, kind: 'gate', tag: 'cap B' },
-    { id: 'stampede', label: 'Stampede guard', sub: 'coalesce misses', x: 186, y: 344, w: 148, kind: 'gate', tag: 'coalesce' },
-    { id: 'evictor', label: 'Tail evictor', sub: 'unlink + drop', x: 758, y: 360, w: 148, kind: 'worker', tag: 'tail O(1)' }
+    // Phase 1 (y = 82)
+    { id: 'client', step: '1', x: 74, y: 82, w: 112, h: 56, kind: 'pill', label: 'HTTP Client', sub: 'REST requests' },
+    { id: 'express', step: '2', x: 244, y: 82, w: 144, h: 56, kind: 'box', label: 'Express Server', sub: '/cache · /zset' },
+    { id: 'cachesvc', step: '3', x: 442, y: 82, w: 150, h: 56, kind: 'box', label: 'cacheService', sub: 'validate · CRUD' },
+    { id: 'lru', step: '4', x: 648, y: 82, w: 150, h: 56, kind: 'box', label: 'LRUCache', sub: 'get · set · lazy TTL' },
+    { id: 'hashmap', step: '5', x: 868, y: 82, w: 154, h: 60, kind: 'db', label: 'Hash Map', sub: 'key -> {entry, node}' },
+
+    // Phase 2 (y = 242)
+    { id: 'stampede', step: '6', x: 442, y: 242, w: 156, h: 56, kind: 'box', label: 'StampedeGuard', sub: 'dedup /cache/fetch' },
+    { id: 'dbllist', step: '7', x: 648, y: 242, w: 156, h: 60, kind: 'db', label: 'DoublyLinkedList', sub: 'HEAD <-> TAIL O(1)' },
+    { id: 'memory', step: '8', x: 868, y: 242, w: 154, h: 56, kind: 'box', label: 'MemoryTracker', sub: 'byte cap -> evict' },
+
+    // Phase 3 (y = 404)
+    { id: 'zsetsvc', step: '3b', x: 244, y: 404, w: 146, h: 56, kind: 'box', label: 'zsetService', sub: 'Map<name, ZSet>' },
+    { id: 'zset', step: '4b', x: 442, y: 404, w: 162, h: 60, kind: 'db', label: 'ZSet Store', sub: 'Map + lazy-sort array' },
+    { id: 'expiry', step: '9', x: 648, y: 404, w: 162, h: 56, kind: 'box', label: 'ExpirationManager', sub: '1s unref() sweep' },
+    { id: 'metrics', step: '10', x: 868, y: 404, w: 154, h: 60, kind: 'db', label: 'Metrics', sub: 'p50/p95/p99 reservoir' }
   ],
   edges: [
-    { from: 'caller', to: 'router', fromSide: 'r', toSide: 'l' },
-    { from: 'router', to: 'hashmap', fromSide: 'r', toSide: 'l' },
-    {
-      from: 'hashmap',
-      to: 'lru',
-      fromSide: 'r',
-      toSide: 'l',
-      label: 'ptr link',
-      labelPos: { x: 580, y: 98 }
-    },
-    {
-      from: 'router',
-      to: 'zset',
-      fromSide: 'b',
-      fromDx: 30,
-      toSide: 'l',
-      waypoints: [{ x: 270, y: 248 }],
-      label: 'ZADD',
-      labelPos: { x: 270, y: 196 }
-    },
-    {
-      from: 'lru',
-      to: 'bytes',
-      fromSide: 'r',
-      toSide: 'r',
-      waypoints: [
-        { x: 888, y: 114 },
-        { x: 888, y: 248 }
-      ],
-      label: 'charge',
-      labelPos: { x: 888, y: 168 }
-    },
-    {
-      from: 'bytes',
-      to: 'evictor',
-      fromSide: 'b',
-      toSide: 't',
-      waypoints: [
-        { x: 804, y: 304 },
-        { x: 758, y: 304 }
-      ],
-      label: 'over cap',
-      labelPos: { x: 781, y: 304 },
-      dashed: true,
-      variant: 'branch'
-    },
-    {
-      from: 'evictor',
-      to: 'hashmap',
-      fromSide: 'r',
-      toSide: 't',
-      waypoints: [
-        { x: 918, y: 360 },
-        { x: 918, y: 14 },
-        { x: 588, y: 14 },
-        { x: 588, y: 60 },
-        { x: 468, y: 60 }
-      ],
-      label: 'del bucket',
-      labelPos: { x: 730, y: 14 },
-      dashed: true,
-      variant: 'feedback'
-    },
-    {
-      from: 'hashmap',
-      to: 'stampede',
-      fromSide: 'b',
-      fromDx: 26,
-      toSide: 'r',
-      waypoints: [{ x: 494, y: 344 }],
-      label: 'miss',
-      labelPos: { x: 380, y: 330 },
-      dashed: true,
-      variant: 'branch'
-    },
-    {
-      from: 'stampede',
-      to: 'router',
-      fromSide: 't',
-      fromDx: 10,
-      toSide: 'b',
-      toDx: -44,
-      label: 'fill once',
-      labelPos: { x: 196, y: 228 },
-      dashed: true,
-      variant: 'feedback'
-    },
-    {
-      from: 'sweeper',
-      to: 'lru',
-      fromSide: 't',
-      toSide: 'b',
-      waypoints: [
-        { x: 582, y: 174 },
-        { x: 696, y: 174 }
-      ],
-      label: 'sweep',
-      labelPos: { x: 639, y: 174 },
-      dashed: true
-    }
-  ],
-  scenarios: [
-    { id: 'write-evict', labelEn: 'Write + evict', labelAr: 'كتابة + استبعاد', stepIndex: 3, badge: 'O(1)' },
-    { id: 'stampede-miss', labelEn: 'Stampede miss', labelAr: 'فوات متزامن', stepIndex: 4, badge: 'coalesce' },
-    { id: 'dual-ttl', labelEn: 'Dual TTL', labelAr: 'انتهاء مزدوج', stepIndex: 5, badge: 'ZADD+sweep' }
-  ],
-  steps: [
-    // 01 Set: a write touches two structures at once
-    {
-      nodes: ['caller', 'router', 'hashmap', 'lru'],
-      edges: [
-        ['caller', 'router'],
-        ['router', 'hashmap'],
-        ['hashmap', 'lru']
-      ]
-    },
-    // 02 Order: the list is the age of the data
-    { nodes: ['lru', 'hashmap'], edges: [['hashmap', 'lru']] },
-    // 03 Account: every entry is charged before it is stored
-    { nodes: ['bytes', 'lru'], edges: [['lru', 'bytes']] },
-    // 04 Evict: a full cache drops the tail
-    {
-      nodes: ['evictor', 'bytes', 'hashmap'],
-      edges: [
-        ['bytes', 'evictor'],
-        ['evictor', 'hashmap']
-      ]
-    },
-    // 05 Read: lookup + promotion, misses coalesced
-    {
-      nodes: ['router', 'hashmap', 'stampede'],
-      edges: [
-        ['caller', 'router'],
-        ['router', 'hashmap'],
-        ['hashmap', 'stampede'],
-        ['stampede', 'router']
-      ]
-    },
-    // 06 Expire: TTL is indexed on write and swept in the background
-    {
-      nodes: ['zset', 'sweeper', 'lru'],
-      edges: [
-        ['router', 'zset'],
-        ['sweeper', 'lru']
-      ]
-    }
+    { pts: [[130, 82], [172, 82]] },
+    { pts: [[316, 82], [367, 82]], label: '/cache', lx: 341, ly: 70 },
+    { pts: [[244, 110], [244, 376]], label: '/zset', lx: 218, ly: 242 },
+    { pts: [[317, 404], [361, 404]], label: 'ZADD', lx: 339, ly: 392 },
+
+    { pts: [[517, 82], [573, 82]], label: 'get/set', lx: 545, ly: 70 },
+    { pts: [[442, 110], [442, 214]], label: '/fetch', lx: 416, ly: 148, dashed: true },
+    { pts: [[520, 242], [552, 242], [552, 98], [573, 98]], label: '1 load', lx: 552, ly: 170, dashed: true },
+
+    { pts: [[723, 82], [791, 82]], label: 'O(1)', lx: 757, ly: 70 },
+    { pts: [[648, 110], [648, 212]], label: 'toHead', lx: 616, ly: 150 },
+    { pts: [[686, 110], [686, 144], [868, 144], [868, 214]], label: 'add bytes', lx: 780, ly: 133 },
+    { pts: [[791, 242], [726, 242]], label: 'popTail', lx: 759, ly: 230, dashed: true },
+
+    { pts: [[648, 376], [648, 272]], label: 'evict TTL', lx: 612, ly: 316, dashed: true },
+    { pts: [[729, 404], [791, 404]], label: 'expired', lx: 760, ly: 392, dashed: true },
+    { pts: [[868, 270], [868, 374]], label: 'usage', lx: 896, ly: 316, dashed: true }
   ]
 };
 
+// Verified against Mo7ammedd/epub-to-pdf/index.js
 const epub: ArchGraph = {
-  width: 940,
-  height: 420,
-  accent: 'emerald',
-  frames: [
-    { x: 12, y: 108, w: 292, h: 124, label: 'Archive Unpack', tone: 'subtle' },
-    { x: 316, y: 40, w: 342, h: 274, label: 'Per-Spine 1:1 Render Loop', tone: 'accent' },
-    { x: 682, y: 92, w: 244, h: 222, label: 'Assembly & Cleanup', tone: 'subtle' }
+  id: 'epub-to-pdf',
+  titleEn: 'System architecture',
+  titleAr: 'معمارية التحويل وخط المعالجة',
+  sub: 'Fixed-layout 1:1 Chromium renderer · numeric XHTML sort · Amiri font injection',
+  width: 980,
+  height: 342,
+  phases: [
+    { label: 'Phase 1 · Unpack, Discover & Lock Size', y: 26 },
+    { label: 'Phase 2 · Render, Merge & Cleanup', y: 204, dividerY: 184 }
   ],
   nodes: [
-    { id: 'archive', label: 'EPUB ZIP', sub: 'input archive', x: 76, y: 174, w: 108, kind: 'client', tag: 'ZIP' },
-    { id: 'container', label: 'Container', sub: 'OPF + spine', x: 228, y: 174, w: 128, kind: 'service', tag: 'OPF' },
-    { id: 'xhtml', label: 'Spine XHTML', sub: 'per spine item', x: 394, y: 152, w: 126, kind: 'queue', tag: 'spine[i]' },
-    { id: 'viewport', label: 'Viewport', sub: '1:1 book size', x: 394, y: 266, w: 126, kind: 'gate', tag: 'scale=1' },
-    { id: 'fonts', label: 'Fonts + CSS', sub: '@font-face print', x: 576, y: 266, w: 132, kind: 'service', tag: 'CSS' },
-    { id: 'puppeteer', label: 'Puppeteer', sub: 'headless print', x: 576, y: 152, w: 132, kind: 'worker', tag: 'Chromium' },
-    { id: 'merger', label: 'PDF Merger', sub: 'pdf-lib spine', x: 804, y: 152, w: 148, kind: 'service', tag: 'pdf-lib' },
-    { id: 'cleanup', label: 'Cleanup', sub: 'output · rm tmp', x: 804, y: 266, w: 148, kind: 'store', tag: 'finally' }
+    // Phase 1 (y = 88)
+    { id: 'input', step: '1', x: 78, y: 88, w: 118, h: 56, kind: 'pill', label: 'CLI Input', sub: '.epub / --batch' },
+    { id: 'unzip', step: '2', x: 256, y: 88, w: 148, h: 56, kind: 'box', label: 'unzipEpub()', sub: 'extract -> tmp dir' },
+    { id: 'discover', step: '3', x: 454, y: 88, w: 158, h: 56, kind: 'box', label: 'findContentDir()', sub: 'XHTML numeric sort' },
+    { id: 'viewport', step: '4', x: 662, y: 88, w: 162, h: 56, kind: 'box', label: 'Viewport Detect', sub: '<meta> w×h · 1:1' },
+    { id: 'output', step: '8', x: 878, y: 88, w: 142, h: 56, kind: 'pill', label: 'Output PDF', sub: 'verified exact w×h' },
+
+    // Phase 2 (y = 266)
+    { id: 'cleanup', step: '9', x: 256, y: 266, w: 154, h: 60, kind: 'db', label: 'Temp Cleanup', sub: 'finally: rm tmpDir' },
+    { id: 'fonts', step: '5', x: 454, y: 266, w: 164, h: 56, kind: 'box', label: 'Amiri + Print CSS', sub: 'base64 @font-face' },
+    { id: 'puppeteer', step: '6', x: 662, y: 266, w: 162, h: 56, kind: 'box', label: 'Puppeteer Loop', sub: 'each page -> page.pdf' },
+    { id: 'merger', step: '7', x: 878, y: 266, w: 146, h: 56, kind: 'box', label: 'pdf-lib Merger', sub: 'copyPages in order' }
   ],
   edges: [
-    { from: 'archive', to: 'container', fromSide: 'r', toSide: 'l' },
-    {
-      from: 'container',
-      to: 'xhtml',
-      fromSide: 'r',
-      toSide: 'l',
-      waypoints: [
-        { x: 306, y: 174 },
-        { x: 306, y: 152 }
-      ]
-    },
-    { from: 'xhtml', to: 'viewport', fromSide: 'b', toSide: 't' },
-    { from: 'viewport', to: 'fonts', fromSide: 'r', toSide: 'l' },
-    { from: 'fonts', to: 'puppeteer', fromSide: 't', toSide: 'b' },
-    {
-      from: 'puppeteer',
-      to: 'xhtml',
-      fromSide: 't',
-      toSide: 't',
-      waypoints: [
-        { x: 576, y: 80 },
-        { x: 394, y: 80 }
-      ],
-      label: 'next spine',
-      labelPos: { x: 485, y: 80 },
-      dashed: true,
-      variant: 'feedback'
-    },
-    { from: 'puppeteer', to: 'merger', fromSide: 'r', toSide: 'l' },
-    { from: 'merger', to: 'cleanup', fromSide: 'b', toSide: 't' },
-    {
-      from: 'container',
-      to: 'cleanup',
-      fromSide: 'b',
-      toSide: 'b',
-      waypoints: [
-        { x: 228, y: 368 },
-        { x: 804, y: 368 }
-      ],
-      label: 'finally: rm tmp',
-      labelPos: { x: 516, y: 368 },
-      dashed: true,
-      variant: 'branch'
-    }
-  ],
-  scenarios: [
-    { id: 'opf-spine', labelEn: 'OPF spine', labelAr: 'ترتيب الحزمة', stepIndex: 1, badge: 'OPF' },
-    { id: 'render-loop', labelEn: '1:1 render loop', labelAr: 'حلقة العرض 1:1', stepIndex: 3, badge: 'scale=1' },
-    { id: 'merge-cleanup', labelEn: 'Merge + cleanup', labelAr: 'دمج + تنظيف', stepIndex: 5, badge: 'finally' }
-  ],
-  steps: [
-    // 01 Archive: open the book as an archive
-    { nodes: ['archive', 'container'], edges: [['archive', 'container']] },
-    // 02 Package: the package file gives the spine
-    { nodes: ['container', 'xhtml'], edges: [['container', 'xhtml']] },
-    // 03 Page: one spine item at a time
-    { nodes: ['xhtml', 'viewport'], edges: [['xhtml', 'viewport']] },
-    // 04 Viewport: exact page size, fonts and CSS prepared
-    { nodes: ['viewport', 'fonts'], edges: [['viewport', 'fonts']] },
-    // 05 Render: Chromium captures the page and loops per spine item
-    {
-      nodes: ['puppeteer', 'fonts', 'xhtml'],
-      edges: [
-        ['fonts', 'puppeteer'],
-        ['puppeteer', 'xhtml']
-      ]
-    },
-    // 06 Assemble: merge in spine order, then clean up on all paths
-    {
-      nodes: ['merger', 'cleanup', 'container'],
-      edges: [
-        ['puppeteer', 'merger'],
-        ['merger', 'cleanup'],
-        ['container', 'cleanup']
-      ]
-    }
+    { pts: [[137, 88], [182, 88]] },
+    { pts: [[330, 88], [375, 88]], label: 'tmp', lx: 353, ly: 76 },
+    { pts: [[256, 116], [256, 236]], label: 'finally: rm', lx: 214, ly: 166, dashed: true },
+    { pts: [[533, 88], [581, 88]], label: 'files[0]', lx: 557, ly: 76 },
+    { pts: [[662, 116], [662, 238]], label: 'lock w×h', lx: 702, ly: 166 },
+    { pts: [[536, 266], [581, 266]], label: 'inject', lx: 558, ly: 254 },
+    { pts: [[743, 266], [805, 266]], label: 'buffers[]', lx: 774, ly: 254 },
+    { pts: [[878, 238], [878, 116]], label: 'write', lx: 904, ly: 166 }
   ]
 };
 
+// Verified against Amen Stories backend architecture
 const amen: ArchGraph = {
-  width: 940,
-  height: 430,
-  accent: 'rose',
-  frames: [
-    { x: 12, y: 44, w: 314, h: 120, label: 'Storefront & Stripe', tone: 'subtle' },
-    { x: 350, y: 44, w: 404, h: 120, label: 'Webhook & Order FSM', tone: 'accent' },
-    { x: 332, y: 186, w: 544, h: 228, label: 'Studio RBAC & Async Fulfillment', tone: 'subtle' }
+  id: 'amen-stories',
+  titleEn: 'System architecture',
+  titleAr: 'معمارية الطلبات والتنفيذ',
+  sub: 'Idempotent Stripe webhooks · Orders FSM · Studio RBAC · async EPUB worker',
+  width: 980,
+  height: 342,
+  phases: [
+    { label: 'Phase 1 · Checkout, Webhook & Order State', y: 26 },
+    { label: 'Phase 2 · Studio Artwork & Delivery', y: 204, dividerY: 184 }
   ],
   nodes: [
-    { id: 'cart', label: 'Cart', sub: 'story + format', x: 80, y: 112, w: 116, kind: 'client', tag: 'i18n' },
-    { id: 'stripe', label: 'Stripe', sub: 'checkout', x: 248, y: 112, w: 128, kind: 'external', tag: 'Checkout' },
-    { id: 'webhook', label: 'Webhook', sub: 'verified event', x: 434, y: 112, w: 136, kind: 'gate', tag: 'HMAC' },
-    { id: 'orders', label: 'Orders FSM', sub: 'source of truth', x: 668, y: 112, w: 140, kind: 'store', tag: 'FSM' },
-    { id: 'rbac', label: 'Studio RBAC', sub: 'scoped queue', x: 420, y: 250, w: 136, kind: 'gate', tag: 'role=art' },
-    { id: 'artist', label: 'Artist Queue', sub: 'human artwork', x: 420, y: 364, w: 140, kind: 'queue', tag: 'studio' },
-    { id: 'worker', label: 'EPUB Worker', sub: 'async builder', x: 788, y: 250, w: 136, kind: 'worker', tag: 'async' },
-    { id: 'delivery', label: 'Delivery', sub: 'book + session', x: 788, y: 364, w: 148, kind: 'stream', tag: 'EPUB' }
+    // Phase 1 (y = 88)
+    { id: 'cart', step: '1', x: 78, y: 88, w: 118, h: 56, kind: 'pill', label: 'Storefront', sub: 'cart · i18n · child' },
+    { id: 'stripe', step: '2', x: 254, y: 88, w: 142, h: 56, kind: 'dashed', label: 'Stripe', sub: 'Checkout session' },
+    { id: 'webhook', step: '3', x: 456, y: 88, w: 152, h: 56, kind: 'box', label: 'Stripe Webhook', sub: 'HMAC verified' },
+    { id: 'orders', step: '4', x: 672, y: 88, w: 154, h: 60, kind: 'db', label: 'Orders FSM', sub: 'idempotent DB' },
+    { id: 'worker', step: '7', x: 882, y: 88, w: 142, h: 56, kind: 'box', label: 'EPUB Worker', sub: 'async builder' },
+
+    // Phase 2 (y = 266)
+    { id: 'rbac', step: '5', x: 456, y: 266, w: 152, h: 56, kind: 'box', label: 'Studio RBAC', sub: 'ADMIN / ARTIST' },
+    { id: 'artist', step: '6', x: 672, y: 266, w: 154, h: 56, kind: 'box', label: 'Artist Queue', sub: 'custom artwork' },
+    { id: 'delivery', step: '8', x: 882, y: 266, w: 142, h: 56, kind: 'pill', label: 'Delivery', sub: 'EPUB + upkeep cron' }
   ],
   edges: [
-    { from: 'cart', to: 'stripe', fromSide: 'r', toSide: 'l' },
-    {
-      from: 'stripe',
-      to: 'webhook',
-      fromSide: 'r',
-      toSide: 'l',
-      label: 'signed',
-      labelPos: { x: 339, y: 98 }
-    },
-    {
-      from: 'webhook',
-      to: 'orders',
-      fromSide: 'r',
-      toSide: 'l',
-      label: 'idempotent',
-      labelPos: { x: 550, y: 98 }
-    },
-    {
-      from: 'orders',
-      to: 'rbac',
-      fromSide: 'b',
-      fromDx: -54,
-      toSide: 'r',
-      waypoints: [{ x: 614, y: 250 }],
-      label: 'assign',
-      labelPos: { x: 552, y: 236 },
-      dashed: true,
-      variant: 'branch'
-    },
-    { from: 'rbac', to: 'artist', fromSide: 'b', toSide: 't' },
-    {
-      from: 'artist',
-      to: 'orders',
-      fromSide: 'r',
-      toSide: 'b',
-      toDx: -4,
-      waypoints: [{ x: 664, y: 364 }],
-      label: 'approved art',
-      labelPos: { x: 576, y: 364 },
-      dashed: true,
-      variant: 'feedback'
-    },
-    {
-      from: 'orders',
-      to: 'worker',
-      fromSide: 'r',
-      toSide: 't',
-      waypoints: [{ x: 788, y: 112 }],
-      label: 'enqueue',
-      labelPos: { x: 788, y: 158 }
-    },
-    {
-      from: 'worker',
-      to: 'delivery',
-      fromSide: 'b',
-      toSide: 't',
-      label: 'EPUB',
-      labelPos: { x: 788, y: 307 }
-    }
-  ],
-  scenarios: [
-    { id: 'webhook-truth', labelEn: 'Webhook truth', labelAr: 'مصدر الحقيقة', stepIndex: 1, badge: 'HMAC' },
-    { id: 'artist-loop', labelEn: 'Artist loop', labelAr: 'حلقة الفنان', stepIndex: 3, badge: 'RBAC' },
-    { id: 'async-epub', labelEn: 'Async EPUB', labelAr: 'توليد غير متزامن', stepIndex: 4, badge: 'worker' }
-  ],
-  steps: [
-    // 01 Cart: a customer picks a story and a format
-    { nodes: ['cart', 'stripe'], edges: [['cart', 'stripe']] },
-    // 02 Payment: Stripe takes the money, the webhook closes the loop
-    {
-      nodes: ['stripe', 'webhook'],
-      edges: [
-        ['cart', 'stripe'],
-        ['stripe', 'webhook']
-      ]
-    },
-    // 03 Order: the order is the record the rest of the system reads
-    { nodes: ['orders', 'webhook'], edges: [['webhook', 'orders']] },
-    // 04 Assign: RBAC scopes artist work and approved art updates the order
-    {
-      nodes: ['rbac', 'artist', 'orders'],
-      edges: [
-        ['orders', 'rbac'],
-        ['rbac', 'artist'],
-        ['artist', 'orders']
-      ]
-    },
-    // 05 Build: the EPUB is generated asynchronously from the order
-    { nodes: ['worker', 'orders'], edges: [['orders', 'worker']] },
-    // 06 Deliver: the book is delivered and the session is kept alive
-    { nodes: ['delivery', 'worker'], edges: [['worker', 'delivery']] }
+    { pts: [[137, 88], [183, 88]], label: 'pay', lx: 160, ly: 76 },
+    { pts: [[325, 88], [380, 88]], label: 'signed', lx: 353, ly: 76 },
+    { pts: [[532, 88], [595, 88]], label: 'upsert', lx: 564, ly: 76 },
+    { pts: [[749, 88], [811, 88]], label: 'enqueue', lx: 780, ly: 76 },
+    { pts: [[882, 116], [882, 238]], label: 'EPUB', lx: 908, ly: 166 },
+    { pts: [[636, 118], [636, 156], [456, 156], [456, 238]], label: 'assign order', lx: 546, ly: 145, dashed: true },
+    { pts: [[532, 266], [595, 266]], label: 'scoped', lx: 564, ly: 254 },
+    { pts: [[686, 238], [686, 118]], label: 'approved art', lx: 736, ly: 166, dashed: true }
   ]
 };
-
-export const NODE_HEIGHT = NODE_H;
 
 export const graphs: Record<string, ArchGraph> = {
   relay,

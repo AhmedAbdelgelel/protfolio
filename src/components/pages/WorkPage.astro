@@ -7,7 +7,6 @@ import CacheStructure from '../CacheStructure.astro';
 import { marked } from 'marked';
 import { dict, localePath, type Lang } from '../../i18n/ui';
 import { workEntries, workSlug, type WorkEntry } from '../../i18n/content';
-import { getFlow } from '../../data/flows';
 import { getGraph } from '../../data/arch';
 import { contactInfo, getPortfolio } from '../../data/portfolio';
 
@@ -19,7 +18,6 @@ interface Props {
 const { lang, entry } = Astro.props;
 const t = dict(lang);
 const slug = workSlug(entry.id);
-const flow = getFlow(lang, slug);
 const graph = getGraph(slug);
 
 const portfolio = getPortfolio(lang);
@@ -184,14 +182,11 @@ const copy =
       )}
     </header>
 
-    {flow && graph && (
+    {graph && (
       <ArchDiagram
         id={'arch-' + lang + '-' + slug}
-        flow={flow}
         graph={graph}
-        playLabel={t.playFlow}
-        pauseLabel={t.pauseFlow}
-        {...({ lang } as Record<string, unknown>)}
+        lang={lang}
       />
     )}
 

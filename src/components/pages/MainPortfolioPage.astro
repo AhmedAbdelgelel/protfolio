@@ -566,23 +566,19 @@ const projCount = String(data.projects.length).padStart(2, '0');
       const isHorizontalDock = () => dockMedia.matches;
 
       // -----------------------------------------------------------------------
-      // 1. Initialize WebGL2 Pixel-Art + Bayer Dither Landscape
+      // 1. Sea & Sky Entrance Orchestration (frame-synced with WebGL drop impact)
       // -----------------------------------------------------------------------
       const landscapeCanvas = document.querySelector<HTMLCanvasElement>('[data-pixel-landscape]');
       const viewportShell = document.querySelector<HTMLElement>('[data-viewport-shell]');
+      const utilityDock = document.querySelector<HTMLElement>('.utility-dock');
       const initialPalette = (root.dataset.palette as PaletteId) || 'nile-silt';
       const initialLight = root.dataset.theme === 'light';
 
-      const landscape = landscapeCanvas
-        ? initPixelLandscape(landscapeCanvas, initialPalette, initialLight)
-        : null;
-
-      // -----------------------------------------------------------------------
-      // 2. Sea & Sky Entrance Orchestration (synchronized with WebGL drop)
-      // -----------------------------------------------------------------------
-      const utilityDock = document.querySelector<HTMLElement>('.utility-dock');
-
+      let entranceLaunched = false;
       const launchWorldEntrance = () => {
+        if (entranceLaunched) return;
+        entranceLaunched = true;
+
         if (reducedMotion) {
           root.classList.remove('is-world-entering');
           return;
@@ -599,15 +595,15 @@ const projCount = String(data.projects.length).padStart(2, '0');
           baseTransform?: string;
           clearTransformOnFinish?: boolean;
         }> = [
-          { selector: '.bio-primary[data-enter-sea]', fromY: 38, delayMs: 40 },
-          { selector: '.bio-secondary[data-enter-sea]', fromY: 42, delayMs: 95 },
-          { selector: '.cta-row[data-enter-sea]', fromY: 46, delayMs: 150 },
-          { selector: '.icon-row[data-enter-sea]', fromY: 50, delayMs: 205 },
-          { selector: '.panel-col[data-enter-sea]', fromY: 48, delayMs: 100 },
+          { selector: '.bio-primary[data-enter-sea]', fromY: 36, delayMs: 35 },
+          { selector: '.bio-secondary[data-enter-sea]', fromY: 40, delayMs: 85 },
+          { selector: '.cta-row[data-enter-sea]', fromY: 44, delayMs: 135 },
+          { selector: '.icon-row[data-enter-sea]', fromY: 48, delayMs: 185 },
+          { selector: '.panel-col[data-enter-sea]', fromY: 46, delayMs: 90 },
           {
             selector: '.utility-dock[data-enter-sea]',
-            fromY: 44,
-            delayMs: 240,
+            fromY: 42,
+            delayMs: 220,
             baseTransform: !isHorizontalDock() ? 'translate3d(0, -50%, 0)' : '',
             clearTransformOnFinish: true
           }
@@ -617,10 +613,10 @@ const projCount = String(data.projects.length).padStart(2, '0');
           const el = document.querySelector<HTMLElement>(selector);
           if (el) {
             jellyEnter(el, {
-              fromY: -36,
+              fromY: -34,
               delayMs,
-              stiffness: 210,
-              damping: 16
+              stiffness: 215,
+              damping: 17
             });
           }
         });
@@ -631,8 +627,8 @@ const projCount = String(data.projects.length).padStart(2, '0');
             jellyEnter(el, {
               fromY,
               delayMs,
-              stiffness: 200,
-              damping: 16,
+              stiffness: 205,
+              damping: 17,
               baseTransform,
               clearTransformOnFinish
             });
@@ -642,13 +638,23 @@ const projCount = String(data.projects.length).padStart(2, '0');
         // Each element already holds inline opacity: 0 until its spring begins.
         window.setTimeout(() => {
           root.classList.remove('is-world-entering');
-        }, 100);
+        }, 80);
       };
 
-      if (reducedMotion) {
-        root.classList.remove('is-world-entering');
+      // -----------------------------------------------------------------------
+      // 2. Initialize Optimized WebGL2 Pixel-Art + Bayer Dither Landscape
+      // -----------------------------------------------------------------------
+      const landscape = landscapeCanvas
+        ? initPixelLandscape(landscapeCanvas, initialPalette, initialLight, {
+            onIntroImpact: launchWorldEntrance
+          })
+        : null;
+
+      if (reducedMotion || !landscape) {
+        launchWorldEntrance();
       } else {
-        window.setTimeout(launchWorldEntrance, 420);
+        // Fallback guard in case tab opens in background before impact frame
+        window.setTimeout(launchWorldEntrance, 850);
       }
 
       // -----------------------------------------------------------------------
@@ -718,32 +724,43 @@ const projCount = String(data.projects.length).padStart(2, '0');
         ].join(' ');
       };
 
-      const applyBridgeTransform = () => {
-        if (!panelCol || !tabsBar || !panelBox || !panelUnifiedBg || !panelUnifiedOutline || !panelUnifiedStroke) {
-          return;
+      let cachedPanelW = 0;
+      let cachedPanelH = 0;
+      let cachedPanelY0 = 0;
+
+      const refreshPanelGeometry = () => {
+        if (!panelCol || !panelBox) return;
+        cachedPanelW = panelCol.clientWidth;
+        cachedPanelH = panelCol.clientHeight;
+        cachedPanelY0 = panelBox.offsetTop;
+        if (panelUnifiedOutline && cachedPanelW > 0 && cachedPanelH > 0) {
+          panelUnifiedOutline.setAttribute('viewBox', `0 0 ${cachedPanelW} ${cachedPanelH}`);
         }
-        const W = panelCol.clientWidth;
-        const H = panelCol.clientHeight;
-        const y0 = panelBox.offsetTop;
-        if (W <= 0 || H <= 0 || y0 <= 0) return;
+      };
+
+      const applyBridgeTransform = () => {
+        if (!panelUnifiedBg || !panelUnifiedStroke) return;
+        if (cachedPanelW <= 0 || cachedPanelH <= 0 || cachedPanelY0 <= 0) {
+          refreshPanelGeometry();
+          if (cachedPanelW <= 0 || cachedPanelH <= 0 || cachedPanelY0 <= 0) return;
+        }
 
         const vx = bridgeX.getVelocity();
         const tabWidth = Math.max(28, bridgeW.getValue());
         const tabLeft = bridgeX.getValue();
 
-        const fillPath = buildUnifiedPanelPath(W, H, y0, tabLeft, tabWidth, vx, 0);
-        const strokePath = buildUnifiedPanelPath(W, H, y0, tabLeft, tabWidth, vx, 0.5);
+        const fillPath = buildUnifiedPanelPath(cachedPanelW, cachedPanelH, cachedPanelY0, tabLeft, tabWidth, vx, 0);
+        const strokePath = buildUnifiedPanelPath(cachedPanelW, cachedPanelH, cachedPanelY0, tabLeft, tabWidth, vx, 0.5);
 
         panelUnifiedBg.style.clipPath = `path("${fillPath}")`;
         (panelUnifiedBg.style as CSSStyleDeclaration & { webkitClipPath?: string }).webkitClipPath = `path("${fillPath}")`;
-        panelUnifiedOutline.setAttribute('viewBox', `0 0 ${W} ${H}`);
         panelUnifiedStroke.setAttribute('d', strokePath);
       };
 
       const bridgeX = createSpringScalar({
         initial: 0,
-        stiffness: 280,
-        damping: 18,
+        stiffness: 265,
+        damping: 19,
         epsilon: 0.15,
         onUpdate: applyBridgeTransform,
         onRest: applyBridgeTransform
@@ -751,8 +768,8 @@ const projCount = String(data.projects.length).padStart(2, '0');
 
       const bridgeW = createSpringScalar({
         initial: 118,
-        stiffness: 280,
-        damping: 18,
+        stiffness: 265,
+        damping: 19,
         epsilon: 0.15,
         onUpdate: applyBridgeTransform,
         onRest: applyBridgeTransform
@@ -762,9 +779,10 @@ const projCount = String(data.projects.length).padStart(2, '0');
         if (!tabsBar || !panelCol) return;
         const activeBtn = tabBtns.find((b) => b.dataset.tab === activeTab) ?? tabBtns[0];
         if (!activeBtn) return;
+        refreshPanelGeometry();
         const panelRect = panelCol.getBoundingClientRect();
         const btnRect = activeBtn.getBoundingClientRect();
-        const scaleX = panelCol.clientWidth > 0 && panelRect.width > 0 ? panelCol.clientWidth / panelRect.width : 1;
+        const scaleX = cachedPanelW > 0 && panelRect.width > 0 ? cachedPanelW / panelRect.width : 1;
         const x = (btnRect.left - panelRect.left) * scaleX;
         const w = btnRect.width * scaleX;
         if (instant) {
@@ -831,6 +849,17 @@ const projCount = String(data.projects.length).padStart(2, '0');
               damping: 21,
               stretchFactor: 0.00018
             });
+            if (id === 'stack') {
+              nextPanel.querySelectorAll<HTMLElement>('.stack-card').forEach((card, idx) => {
+                jellyEnter(card, {
+                  fromY: 11,
+                  delayMs: idx * 28,
+                  stiffness: 320,
+                  damping: 22,
+                  stretchFactor: 0.00014
+                });
+              });
+            }
           }
         }
 
@@ -1123,13 +1152,19 @@ const projCount = String(data.projects.length).padStart(2, '0');
         ].join(' ');
       };
 
-      const morphRemeasure: Array<() => void> = [];
+      type MorphMeasureTask = { read: () => void; write: () => void };
+      const morphTasks: MorphMeasureTask[] = [];
+      const batchMeasureMorphs = (tasks: MorphMeasureTask[]) => {
+        for (let i = 0; i < tasks.length; i++) tasks[i].read();
+        for (let i = 0; i < tasks.length; i++) tasks[i].write();
+      };
+
       document.querySelectorAll<HTMLElement>('[data-morph-btn]').forEach((btn) => {
         const svg = btn.querySelector<SVGSVGElement>('.morph-svg');
         const path = btn.querySelector<SVGPathElement>('.morph-path');
         const tip = btn.querySelector<HTMLElement>('[data-morph-tip]');
         if (!svg || !path || !tip) return;
-        let cx = 55, tipL = 15, tipR = 95;
+        let cx = 55, tipL = 15, tipR = 95, sw = 110;
         let isHovered = false;
         let isFocusVisible = false;
 
@@ -1154,7 +1189,7 @@ const projCount = String(data.projects.length).padStart(2, '0');
           spring.setTarget(isHovered || isFocusVisible ? 1 : 0);
         };
 
-        const measure = () => {
+        const read = () => {
           const w = tip.offsetWidth || tip.getBoundingClientRect().width;
           const bulbW = Math.max(76, Math.ceil(w) + 4);
           const btnRect = btn.getBoundingClientRect();
@@ -1164,10 +1199,13 @@ const projCount = String(data.projects.length).padStart(2, '0');
           const vpRight = vpLeft + bulbW;
           const leftExtent = Math.max(24, btnCenterX - vpLeft + 4);
           const rightExtent = Math.max(24, vpRight - btnCenterX + 4);
-          const sw = Math.ceil(leftExtent + rightExtent);
+          sw = Math.ceil(leftExtent + rightExtent);
           cx = leftExtent;
           tipL = cx - (btnCenterX - vpLeft);
           tipR = tipL + bulbW;
+        };
+
+        const write = () => {
           svg.style.left = `${(20 - cx).toFixed(2)}px`;
           svg.style.transform = 'none';
           svg.setAttribute('width', String(sw));
@@ -1176,8 +1214,8 @@ const projCount = String(data.projects.length).padStart(2, '0');
           renderMorph(spring.getValue());
         };
 
-        measure();
-        morphRemeasure.push(measure);
+        const measure = () => { read(); write(); };
+        morphTasks.push({ read, write });
         btn.addEventListener('pointerenter', (e) => {
           if (e.pointerType === 'touch') return;
           isHovered = true;
@@ -1203,13 +1241,13 @@ const projCount = String(data.projects.length).padStart(2, '0');
         });
       });
 
-      const dockMorphRemeasure: Array<() => void> = [];
+      const dockMorphTasks: MorphMeasureTask[] = [];
       document.querySelectorAll<HTMLElement>('[data-dock-morph]').forEach((btn) => {
         const svg = btn.querySelector<SVGSVGElement>('.dock-morph-svg');
         const path = btn.querySelector<SVGPathElement>('.dock-morph-path');
         const tip = btn.querySelector<HTMLElement>('[data-dock-tip]');
         if (!svg || !path || !tip) return;
-        let svgW = 120, labelW = 64, cx = 30, tipL = 4, tipR = 56;
+        let svgW = 120, labelW = 64, cx = 30, tipL = 4, tipR = 56, horiz = false;
         let isHovered = false;
         let isFocusVisible = false;
 
@@ -1247,9 +1285,10 @@ const projCount = String(data.projects.length).padStart(2, '0');
           spring.setTarget(0);
         });
 
-        const measure = () => {
+        const read = () => {
           const w = tip.offsetWidth || tip.getBoundingClientRect().width;
-          if (isHorizontalDock()) {
+          horiz = isHorizontalDock();
+          if (horiz) {
             const bulbW = Math.max(52, Math.ceil(w) + 4);
             const btnRect = btn.getBoundingClientRect();
             const btnCenterX = btnRect.left + btnRect.width / 2;
@@ -1262,6 +1301,14 @@ const projCount = String(data.projects.length).padStart(2, '0');
             cx = leftExtent;
             tipL = cx - (btnCenterX - vpLeft);
             tipR = tipL + bulbW;
+          } else {
+            labelW = Math.max(46, Math.ceil(w) + 2);
+            svgW = Math.max(108, 46 + labelW);
+          }
+        };
+
+        const write = () => {
+          if (horiz) {
             svg.style.left = `${(17 - cx).toFixed(2)}px`;
             svg.style.transform = 'none';
             svg.setAttribute('width', String(svgW));
@@ -1269,8 +1316,6 @@ const projCount = String(data.projects.length).padStart(2, '0');
             svg.setAttribute('viewBox', `0 0 ${svgW} 64`);
             tip.style.left = `${(17 + (tipL + tipR) / 2 - cx).toFixed(2)}px`;
           } else {
-            labelW = Math.max(46, Math.ceil(w) + 2);
-            svgW = Math.max(108, 46 + labelW);
             svg.style.left = '';
             svg.style.transform = '';
             svg.setAttribute('width', String(svgW));
@@ -1281,8 +1326,8 @@ const projCount = String(data.projects.length).padStart(2, '0');
           renderDockMorph(spring.getValue());
         };
 
-        measure();
-        dockMorphRemeasure.push(measure);
+        const measure = () => { read(); write(); };
+        dockMorphTasks.push({ read, write });
         btn.addEventListener('pointerenter', (e) => {
           if (e.pointerType === 'touch') return;
           isHovered = true;
@@ -1318,18 +1363,19 @@ const projCount = String(data.projects.length).padStart(2, '0');
         });
       });
 
+      const allMorphTasks = [...morphTasks, ...dockMorphTasks];
+      batchMeasureMorphs(allMorphTasks);
+
       if (document.fonts?.ready) {
         document.fonts.ready.then(() => {
           syncTabBridge(true);
-          morphRemeasure.forEach((fn) => fn());
-          dockMorphRemeasure.forEach((fn) => fn());
+          batchMeasureMorphs(allMorphTasks);
         });
       }
 
       const handleLayoutChange = () => {
         syncTabBridge(true);
-        morphRemeasure.forEach((fn) => fn());
-        dockMorphRemeasure.forEach((fn) => fn());
+        batchMeasureMorphs(allMorphTasks);
         if (utilityDock && !root.classList.contains('is-world-entering')) {
           utilityDock.style.transform = '';
         }
@@ -1444,7 +1490,7 @@ const projCount = String(data.projects.length).padStart(2, '0');
             : themeBtn.dataset.labelDark ?? 'dark';
           themeBtn.setAttribute('aria-label', nextLabel);
           if (themeTip) themeTip.textContent = nextLabel;
-          dockMorphRemeasure.forEach((fn) => fn());
+          batchMeasureMorphs(dockMorphTasks);
         }
         landscape?.setTheme(next === 'light', !animate);
       };
@@ -1472,13 +1518,23 @@ const projCount = String(data.projects.length).padStart(2, '0');
       });
 
       // Cursor pointer hint when hovering directly over the moon or sun in open sky
+      let lastPointerTarget: EventTarget | null = null;
+      let lastPointerOnUi = false;
+      let lastCelestialHover = false;
       window.addEventListener(
         'pointermove',
         (e) => {
           if (!landscape || !viewportShell) return;
-          const target = e.target as HTMLElement | null;
-          const onUi = !!target?.closest('.two-zone, .utility-dock, .palette-popover');
-          viewportShell.classList.toggle('is-celestial-hover', !onUi && landscape.isOverCelestial(e.clientX, e.clientY));
+          if (e.target !== lastPointerTarget) {
+            lastPointerTarget = e.target;
+            const target = e.target as HTMLElement | null;
+            lastPointerOnUi = !!target?.closest('.two-zone, .utility-dock, .palette-popover');
+          }
+          const nextHover = !lastPointerOnUi && landscape.isOverCelestial(e.clientX, e.clientY);
+          if (nextHover !== lastCelestialHover) {
+            lastCelestialHover = nextHover;
+            viewportShell.classList.toggle('is-celestial-hover', nextHover);
+          }
         },
         { passive: true }
       );

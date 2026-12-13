@@ -1,942 +1,410 @@
 ---
 /**
- * Interactive architecture map for a case study.
+ * Static, hand-drawn Excalidraw-style system architecture diagram.
  *
- * The SVG is server rendered, so the map is there without JavaScript: multi-zone swimlanes,
- * semantic node shapes, orthogonal routes with explicit waypoints, labels, and numbered stages.
- * The script adds the step machine: click a node, scenario chip, or use the controls, the focused
- * stage and its co-active stages light, their routes animate, and the matching step panel, trace,
- * and pill are selected.
+ * Pure server-rendered SVG on white paper with zero client JavaScript and zero animations.
+ * Uses deterministic organic strokes, smooth rounded-elbow connectors, chronological phase
+ * headers, numbered steps, and one unified neutral ink/paper palette.
  */
 import type { Lang } from '../i18n/ui';
-import type { Flow } from '../data/flows';
-import { NODE_HEIGHT, type ArchEdge, type ArchGraph, type EdgeSide, type NodeKind } from '../data/arch';
+import type { ArchGraph } from '../data/arch';
 
 interface Props {
   id: string;
-  flow: Flow;
   graph: ArchGraph;
-  playLabel: string;
-  pauseLabel: string;
   lang?: Lang;
 }
 
-const { id, flow, graph, playLabel, pauseLabel, lang } = Astro.props;
-const activeLang: Lang = lang ?? (id.startsWith('arch-ar-') ? 'ar' : 'en');
+const { id, graph, lang = 'en' } = Astro.props;
 const titleId = id + '-title';
-const markerId = id + '-arrow';
+const heading = lang === 'ar' ? graph.titleAr : graph.titleEn;
 
-const H = NODE_HEIGHT;
-const nodes = new Map(
-  graph.nodes.map((node) => [node.id, { ...node, w: node.w ?? 140, h: node.h ?? H }])
-);
+const FILL = '#f5f4f0';
+const STROKE = '#2b2b2b';
+const INK = '#1f2328';
+const SUB_INK = '#57606a';
+const EDGE_SOLID = '#2f3437';
+const EDGE_DASHED = '#707780';
 
-interface P {
-  x: number;
-  y: number;
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
 }
 
-type ResolvedNode = NonNullable<ReturnType<typeof nodes.get>>;
-
-const at = (node: ResolvedNode, side: EdgeSide): P => {
-  if (side === 'l') return { x: node.x - node.w / 2, y: node.y };
-  if (side === 'r') return { x: node.x + node.w / 2, y: node.y };
-  if (side === 't') return { x: node.x, y: node.y - node.h / 2 };
-  return { x: node.x, y: node.y + node.h / 2 };
-};
-
-const defaultSides = (a: ResolvedNode, b: ResolvedNode): [EdgeSide, EdgeSide] => {
-  if (Math.abs(a.y - b.y) < 1) {
-    return b.x >= a.x ? ['r', 'l'] : ['l', 'r'];
+function hashStr(str: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i += 1) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
   }
-  return b.y >= a.y ? ['b', 't'] : ['t', 'b'];
-};
+  return h >>> 0;
+}
 
-/** Orthogonal route between two boxes with optional port offsets and explicit waypoints. */
-const route = (a: ResolvedNode, b: ResolvedNode, edge: ArchEdge): P[] => {
-  const [autoFrom, autoTo] = defaultSides(a, b);
-  const fromSide = edge.fromSide ?? autoFrom;
-  const toSide = edge.toSide ?? autoTo;
+const fmt = (n: number): string => n.toFixed(1);
 
-  const rawStart = at(a, fromSide);
-  const rawEnd = at(b, toSide);
-  const start: P = {
-    x: rawStart.x + (edge.fromDx ?? 0),
-    y: rawStart.y + (edge.fromDy ?? 0)
+function roughSeg(x1: number, y1: number, x2: number, y2: number, rand: () => number, roughness = 0.48): string {
+  const len = Math.hypot(x2 - x1, y2 - y1);
+  const off = Math.min(roughness, len * 0.012 + 0.2);
+  const j = () => (rand() - 0.5) * 2 * off;
+  const mx = (x1 + x2) / 2 + j();
+  const my = (y1 + y2) / 2 + j();
+  return `M ${fmt(x1 + j() * 0.25)} ${fmt(y1 + j() * 0.25)} Q ${fmt(mx)} ${fmt(my)} ${fmt(x2 + j() * 0.25)} ${fmt(y2 + j() * 0.25)}`;
+}
+
+function roughRectPasses(x: number, y: number, w: number, h: number, r: number, rand: () => number, roughness = 0.48) {
+  const cr = Math.min(r, w / 3, h / 3);
+  const makePass = (scale: number) => {
+    const j = (k = 1) => (rand() - 0.5) * 2 * roughness * scale * k;
+    const sx = x + cr + j(0.3);
+    const sy = y + j(0.3);
+    let d = `M ${fmt(sx)} ${fmt(sy)}`;
+    d += ` Q ${fmt(x + w / 2 + j(0.5))} ${fmt(y + j(0.55))} ${fmt(x + w - cr + j(0.3))} ${fmt(y + j(0.3))}`;
+    d += ` Q ${fmt(x + w + j(0.2))} ${fmt(y + j(0.2))} ${fmt(x + w + j(0.3))} ${fmt(y + cr + j(0.3))}`;
+    d += ` Q ${fmt(x + w + j(0.55))} ${fmt(y + h / 2 + j(0.5))} ${fmt(x + w + j(0.3))} ${fmt(y + h - cr + j(0.3))}`;
+    d += ` Q ${fmt(x + w + j(0.2))} ${fmt(y + h + j(0.2))} ${fmt(x + w - cr + j(0.3))} ${fmt(y + h + j(0.3))}`;
+    d += ` Q ${fmt(x + w / 2 + j(0.5))} ${fmt(y + h + j(0.55))} ${fmt(x + cr + j(0.3))} ${fmt(y + h + j(0.3))}`;
+    d += ` Q ${fmt(x + j(0.2))} ${fmt(y + h + j(0.2))} ${fmt(x + j(0.3))} ${fmt(y + h - cr + j(0.3))}`;
+    d += ` Q ${fmt(x + j(0.55))} ${fmt(y + h / 2 + j(0.5))} ${fmt(x + j(0.3))} ${fmt(y + cr + j(0.3))}`;
+    d += ` Q ${fmt(x + j(0.2))} ${fmt(y + j(0.2))} ${fmt(sx + j(0.15))} ${fmt(sy + j(0.15))}`;
+    return d;
   };
-  const end: P = {
-    x: rawEnd.x + (edge.toDx ?? 0),
-    y: rawEnd.y + (edge.toDy ?? 0)
-  };
+  return { primary: makePass(1.0), secondary: makePass(0.5) };
+}
 
-  if (edge.waypoints && edge.waypoints.length > 0) {
-    return [start, ...edge.waypoints, end];
+function roughEllipsePass(cx: number, cy: number, rx: number, ry: number, rand: () => number, scale = 1.0): string {
+  const steps = 20;
+  const pts: Array<[number, number]> = [];
+  for (let i = 0; i <= steps; i += 1) {
+    const a = (i / steps) * Math.PI * 2;
+    pts.push([
+      cx + Math.cos(a) * rx + (rand() - 0.5) * 0.45 * scale,
+      cy + Math.sin(a) * ry + (rand() - 0.5) * 0.45 * scale
+    ]);
   }
-
-  const fromHoriz = fromSide === 'l' || fromSide === 'r';
-  const toHoriz = toSide === 'l' || toSide === 'r';
-
-  if (fromHoriz && toHoriz) {
-    if (Math.abs(start.y - end.y) < 1) return [start, end];
-    const midX = (start.x + end.x) / 2;
-    return [start, { x: midX, y: start.y }, { x: midX, y: end.y }, end];
+  let d = `M ${fmt(pts[0][0])} ${fmt(pts[0][1])}`;
+  for (let i = 1; i < pts.length; i += 1) {
+    const pr = pts[i - 1];
+    const cu = pts[i];
+    d += ` Q ${fmt(pr[0])} ${fmt(pr[1])} ${fmt((pr[0] + cu[0]) / 2)} ${fmt((pr[1] + cu[1]) / 2)}`;
   }
+  return d + ' Z';
+}
 
-  if (!fromHoriz && !toHoriz) {
-    if (Math.abs(start.x - end.x) < 1) return [start, end];
-    const midY = (start.y + end.y) / 2;
-    return [start, { x: start.x, y: midY }, { x: end.x, y: midY }, end];
-  }
-
-  if (fromHoriz && !toHoriz) {
-    return [start, { x: end.x, y: start.y }, end];
-  }
-
-  return [start, { x: start.x, y: end.y }, end];
-};
-
-/** Rounded orthogonal polyline. */
-const rounded = (points: P[], radius = 10): string => {
-  if (points.length === 0) return '';
-  if (points.length === 1) return 'M ' + points[0].x + ' ' + points[0].y;
-
-  let d = 'M ' + points[0].x + ' ' + points[0].y;
-  for (let i = 1; i < points.length - 1; i += 1) {
-    const prev = points[i - 1];
-    const corner = points[i];
-    const next = points[i + 1];
-    const inLength = Math.hypot(corner.x - prev.x, corner.y - prev.y);
-    const outLength = Math.hypot(next.x - corner.x, next.y - corner.y);
-    if (!inLength || !outLength) {
-      d += ' L ' + corner.x + ' ' + corner.y;
-      continue;
-    }
-    const r = Math.min(radius, inLength / 2, outLength / 2);
-    const before = {
-      x: corner.x - ((corner.x - prev.x) / inLength) * r,
-      y: corner.y - ((corner.y - prev.y) / inLength) * r
-    };
-    const after = {
-      x: corner.x + ((next.x - corner.x) / outLength) * r,
-      y: corner.y + ((next.y - corner.y) / outLength) * r
-    };
-    d +=
-      ' L ' +
-      before.x +
-      ' ' +
-      before.y +
-      ' Q ' +
-      corner.x +
-      ' ' +
-      corner.y +
-      ' ' +
-      after.x +
-      ' ' +
-      after.y;
-  }
-  const last = points[points.length - 1];
-  d += ' L ' + last.x + ' ' + last.y;
-  return d;
-};
-
-const octPoints = (w: number, h: number, c = 10): string =>
-  [
-    `${c},0`,
-    `${w - c},0`,
-    `${w},${c}`,
-    `${w},${h - c}`,
-    `${w - c},${h}`,
-    `${c},${h}`,
-    `0,${h - c}`,
-    `0,${c}`
+function roughCylinder(x: number, y: number, w: number, h: number, rand: () => number) {
+  const ry = Math.min(7.5, h * 0.13);
+  const topCy = y + ry;
+  const botCy = y + h - ry;
+  const fillD = `M ${fmt(x)} ${fmt(topCy)} A ${fmt(w / 2)} ${fmt(ry)} 0 0 1 ${fmt(x + w)} ${fmt(topCy)} L ${fmt(x + w)} ${fmt(botCy)} A ${fmt(w / 2)} ${fmt(ry)} 0 0 1 ${fmt(x)} ${fmt(botCy)} Z`;
+  const primary = [
+    roughEllipsePass(x + w / 2, topCy, w / 2, ry, rand, 1.0),
+    roughSeg(x, topCy, x, botCy, rand, 0.45),
+    roughSeg(x + w, topCy, x + w, botCy, rand, 0.45),
+    `M ${fmt(x)} ${fmt(botCy)} Q ${fmt(x + w / 2 + (rand() - 0.5) * 0.6)} ${fmt(botCy + ry * 1.9)} ${fmt(x + w)} ${fmt(botCy)}`
   ].join(' ');
+  const secondary = [
+    roughEllipsePass(x + w / 2, topCy, w / 2, ry, rand, 0.45),
+    roughSeg(x, topCy, x, botCy, rand, 0.25),
+    roughSeg(x + w, topCy, x + w, botCy, rand, 0.25)
+  ].join(' ');
+  return { fillD, primary, secondary };
+}
 
-const edges = graph.edges.flatMap((edge) => {
-  const from = nodes.get(edge.from);
-  const to = nodes.get(edge.to);
-  if (!from || !to) return [];
-  const points = route(from, to, edge);
-  const midIndex = Math.floor((points.length - 1) / 2);
-  const a = points[midIndex];
-  const b = points[midIndex + 1] ?? points[midIndex];
-  const isVertical = Math.abs(a.x - b.x) < 1;
-  const midX = (a.x + b.x) / 2;
-  const midY = (a.y + b.y) / 2;
-  const tagW = edge.label ? edge.label.length * 5.6 + 14 : 0;
-  const tagX = edge.labelPos?.x ?? midX;
-  const tagY = edge.labelPos?.y ?? (isVertical ? midY : midY - 10);
-  return [
-    {
-      ...edge,
-      d: rounded(points),
-      tagX,
-      tagY,
-      tagW
+function excaliArrow(rawPts: Array<[number, number]>, rand: () => number, cornerR = 14) {
+  const pts: Array<[number, number]> = rawPts.map((p) => [p[0], p[1]]);
+  if (pts.length < 2) return { lineD: '', headD: '' };
+
+  const trimEnd = (a: [number, number], b: [number, number], dist: number): [number, number] => {
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const len = Math.hypot(dx, dy);
+    if (len <= dist + 2) return a;
+    return [a[0] + (dx / len) * dist, a[1] + (dy / len) * dist];
+  };
+  pts[0] = trimEnd(pts[0], pts[1], 5);
+  const last = pts.length - 1;
+  pts[last] = trimEnd(pts[last], pts[last - 1], 6);
+
+  let lineD = '';
+  if (pts.length === 2) {
+    const [x1, y1] = pts[0];
+    const [x2, y2] = pts[1];
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const len = Math.max(1, Math.hypot(dx, dy));
+    const bow = (rand() - 0.5) * Math.min(1.5, len * 0.012 + 0.45);
+    const mx = (x1 + x2) / 2 + (-dy / len) * bow;
+    const my = (y1 + y2) / 2 + (dx / len) * bow;
+    lineD = `M ${fmt(x1)} ${fmt(y1)} Q ${fmt(mx)} ${fmt(my)} ${fmt(x2)} ${fmt(y2)}`;
+  } else {
+    lineD = `M ${fmt(pts[0][0])} ${fmt(pts[0][1])}`;
+    let prevX = pts[0][0];
+    let prevY = pts[0][1];
+
+    for (let i = 1; i < pts.length - 1; i += 1) {
+      const pPrev = pts[i - 1];
+      const pCurr = pts[i];
+      const pNext = pts[i + 1];
+      const v1x = pCurr[0] - pPrev[0];
+      const v1y = pCurr[1] - pPrev[1];
+      const v2x = pNext[0] - pCurr[0];
+      const v2y = pNext[1] - pCurr[1];
+      const l1 = Math.hypot(v1x, v1y);
+      const l2 = Math.hypot(v2x, v2y);
+      const r = Math.min(cornerR, l1 * 0.44, l2 * 0.44);
+
+      const inX = pCurr[0] - (v1x / Math.max(1, l1)) * r;
+      const inY = pCurr[1] - (v1y / Math.max(1, l1)) * r;
+      const outX = pCurr[0] + (v2x / Math.max(1, l2)) * r;
+      const outY = pCurr[1] + (v2y / Math.max(1, l2)) * r;
+
+      const segLen = Math.hypot(inX - prevX, inY - prevY);
+      if (segLen > 18) {
+        const bow = (rand() - 0.5) * Math.min(1.1, segLen * 0.006);
+        const nx = -(inY - prevY) / segLen;
+        const ny = (inX - prevX) / segLen;
+        lineD += ` Q ${fmt((prevX + inX) / 2 + nx * bow)} ${fmt((prevY + inY) / 2 + ny * bow)} ${fmt(inX)} ${fmt(inY)}`;
+      } else {
+        lineD += ` L ${fmt(inX)} ${fmt(inY)}`;
+      }
+
+      lineD += ` Q ${fmt(pCurr[0])} ${fmt(pCurr[1])} ${fmt(outX)} ${fmt(outY)}`;
+      prevX = outX;
+      prevY = outY;
     }
-  ];
+
+    const pEnd = pts[last];
+    const endLen = Math.hypot(pEnd[0] - prevX, pEnd[1] - prevY);
+    if (endLen > 18) {
+      const bow = (rand() - 0.5) * Math.min(1.0, endLen * 0.006);
+      const nx = -(pEnd[1] - prevY) / endLen;
+      const ny = (pEnd[0] - prevX) / endLen;
+      lineD += ` Q ${fmt((prevX + pEnd[0]) / 2 + nx * bow)} ${fmt((prevY + pEnd[1]) / 2 + ny * bow)} ${fmt(pEnd[0])} ${fmt(pEnd[1])}`;
+    } else {
+      lineD += ` L ${fmt(pEnd[0])} ${fmt(pEnd[1])}`;
+    }
+  }
+
+  const pEnd = pts[last];
+  const pPrev = pts[last - 1];
+  const ang = Math.atan2(pEnd[1] - pPrev[1], pEnd[0] - pPrev[0]);
+  const headLen = 9.5;
+  const spread = 0.41;
+  const lx = pEnd[0] - Math.cos(ang - spread) * headLen;
+  const ly = pEnd[1] - Math.sin(ang - spread) * headLen;
+  const rx = pEnd[0] - Math.cos(ang + spread) * headLen;
+  const ry = pEnd[1] - Math.sin(ang + spread) * headLen;
+  const headD = `M ${fmt(lx)} ${fmt(ly)} L ${fmt(pEnd[0])} ${fmt(pEnd[1])} L ${fmt(rx)} ${fmt(ry)}`;
+
+  return { lineD, headD };
+}
+
+const renderedEdges = graph.edges.map((edge, idx) => {
+  const rand = mulberry32(hashStr(`${graph.id}:e:${idx}`));
+  const { lineD, headD } = excaliArrow(edge.pts, rand, 14);
+  const col = edge.dashed ? EDGE_DASHED : EDGE_SOLID;
+  const lw = edge.label ? edge.label.length * 6.2 + 12 : 0;
+  return { ...edge, lineD, headD, col, lw };
 });
 
-// a node can belong to more than one step; the badge lists every step it takes part in
-const nodeSteps = new Map<string, number[]>();
-graph.steps.forEach((step, index) => {
-  step.nodes.forEach((nodeId) => {
-    const list = nodeSteps.get(nodeId) ?? [];
-    if (!list.includes(index + 1)) list.push(index + 1);
-    nodeSteps.set(nodeId, list);
-  });
+const renderedNodes = graph.nodes.map((node) => {
+  const rand = mulberry32(hashStr(`${graph.id}:n:${node.id}`));
+  const x = node.x - node.w / 2;
+  const y = node.y - node.h / 2;
+  const bx = node.kind === 'pill' ? x + 16 : x + 4;
+  const by = node.kind === 'db' ? y + 6 : y;
+  const labelY = node.kind === 'db' ? node.y + 2 : node.y - 3;
+  const subY = node.kind === 'db' ? node.y + 18 : node.y + 14;
+
+  if (node.kind === 'db') {
+    const cyl = roughCylinder(x, y, node.w, node.h, rand);
+    return { ...node, cx: node.x, cy: node.y, left: x, top: y, bx, by, labelY, subY, rx: 0, fillD: cyl.fillD, primary: cyl.primary, secondary: cyl.secondary };
+  }
+
+  const rx = node.kind === 'pill' ? node.h / 2 : 12;
+  const passes = roughRectPasses(x, y, node.w, node.h, rx, rand, 0.48);
+  return { ...node, cx: node.x, cy: node.y, left: x, top: y, bx, by, labelY, subY, rx, fillD: '', primary: passes.primary, secondary: passes.secondary };
 });
 ---
 
-<section
-  class="arch"
-  data-arch
-  data-id={id}
-  data-accent={graph.accent}
-  data-marker={markerId}
-  data-play-label={playLabel}
-  data-pause-label={pauseLabel}
-  aria-labelledby={titleId}
->
+<section class="arch" aria-labelledby={titleId}>
   <header class="arch__head">
-    <h2 id={titleId}>{flow.title}</h2>
-    <p class="arch__hint">{flow.hint}</p>
+    <h2 id={titleId}>{heading}</h2>
+    <p class="arch__sub ltr">{graph.sub}</p>
   </header>
 
-  <div class="arch__stage" dir="ltr">
-    <svg viewBox={'0 0 ' + graph.width + ' ' + graph.height} role="img" aria-label={flow.title}>
-      <defs>
-        <marker
-          id={markerId}
-          viewBox="0 0 10 10"
-          refX="8.5"
-          refY="5"
-          markerWidth="5.5"
-          markerHeight="5.5"
-          orient="auto-start-reverse"
-        >
-          <path d="M 0 0 L 10 5 L 0 10 z" class="arch__arrow" />
-        </marker>
-        <marker
-          id={markerId + '-active'}
-          viewBox="0 0 10 10"
-          refX="8.5"
-          refY="5"
-          markerWidth="5.5"
-          markerHeight="5.5"
-          orient="auto-start-reverse"
-        >
-          <path d="M 0 0 L 10 5 L 0 10 z" class="arch__arrow arch__arrow--active" />
-        </marker>
-        <marker
-          id={markerId + '-touch'}
-          viewBox="0 0 10 10"
-          refX="8.5"
-          refY="5"
-          markerWidth="5.5"
-          markerHeight="5.5"
-          orient="auto-start-reverse"
-        >
-          <path d="M 0 0 L 10 5 L 0 10 z" class="arch__arrow arch__arrow--touch" />
-        </marker>
-      </defs>
-
-      {(graph.frames ?? []).map((frame) => {
-        const frameTagW = Math.max(60, frame.label.length * 6.8 + 20);
-        return (
-          <g class:list={{ 'arch__frame': true, 'is-accent': frame.tone === 'accent' }}>
-            <rect x={frame.x} y={frame.y} width={frame.w} height={frame.h} rx="18" />
-            <g class="arch__frame-tag" transform={'translate(' + (frame.x + 16) + ' ' + frame.y + ')'}>
-              <rect x="0" y="-9" width={frameTagW} height="18" rx="9" />
-              <text x="10" y="0" dominant-baseline="central">{frame.label}</text>
-            </g>
-          </g>
-        );
-      })}
-
-      <g class="arch__edges">
-        {edges.map((edge) => (
-          <g
-            class:list={{
-              'arch__edge': true,
-              'is-branch': edge.variant === 'branch',
-              'is-feedback': edge.variant === 'feedback'
-            }}
-            data-from={edge.from}
-            data-to={edge.to}
-          >
-            <path d={edge.d} class="arch__edge-glow" aria-hidden="true" />
-            <path
-              d={edge.d}
-              class:list={{ 'arch__edge-path': true, 'is-dashed': edge.dashed }}
-              marker-end={'url(#' + markerId + ')'}
+  <div class="arch__sheet" dir="ltr">
+    <svg
+      class="arch__svg"
+      viewBox={`0 0 ${graph.width} ${graph.height}`}
+      role="img"
+      aria-label={`${heading} — ${graph.sub}`}
+      xmlns="http://www.w3.org/2000/svg"
+    >
+      {/* Chronological phase dividers & quiet labels (zero outer boxes) */}
+      {graph.phases.map((phase) => (
+        <g>
+          {phase.dividerY !== undefined && (
+            <line
+              x1="18"
+              y1={fmt(phase.dividerY)}
+              x2={graph.width - 18}
+              y2={fmt(phase.dividerY)}
+              stroke="#eceae4"
+              stroke-width="1.2"
+              stroke-dasharray="4 6"
             />
-            <path d={edge.d} class="arch__edge-flow" pathLength="100" aria-hidden="true" />
-            {edge.label && (
-              <g class="arch__edge-tag" transform={'translate(' + edge.tagX + ' ' + edge.tagY + ')'}>
-                <rect x={-edge.tagW / 2} y="-7.5" width={edge.tagW} height="15" rx="7.5" />
-                <text x="0" y="0" dominant-baseline="central">{edge.label}</text>
-              </g>
-            )}
-          </g>
-        ))}
-      </g>
+          )}
+          <text
+            x="18"
+            y={fmt(phase.y)}
+            class="arch__sketch"
+            font-size="11.5"
+            font-weight="600"
+            fill="#7c7870"
+          >
+            {phase.label}
+          </text>
+        </g>
+      ))}
 
-      <g class="arch__nodes">
-        {graph.nodes.map((node) => {
-          const width = node.w ?? 140;
-          const height = node.h ?? H;
-          const kind: NodeKind = node.kind ?? 'service';
-          const nums = nodeSteps.get(node.id) ?? [];
-          const badgeText = nums.join('·');
-          const badgeW = Math.max(15, badgeText.length * 5.2 + 9);
-          const tagW = node.tag ? node.tag.length * 5.2 + 12 : 0;
-          const stepLabel = badgeText
-            ? activeLang === 'ar'
-              ? ' — خطوة ' + badgeText + ' من ' + graph.steps.length
-              : ' — step ' + badgeText + ' of ' + graph.steps.length
-            : '';
-          const ariaLabel = node.label + (node.sub ? ' — ' + node.sub : '') + stepLabel;
-          return (
-            <g
-              class={`arch__node arch__node--${kind}`}
-              data-node={node.id}
-              transform={'translate(' + (node.x - width / 2) + ' ' + (node.y - height / 2) + ')'}
-              role="button"
-              tabindex="0"
-              aria-label={ariaLabel}
-            >
-              {(kind === 'queue' || kind === 'worker') && (
-                <rect
-                  class="arch__node-stack"
-                  x="3.5"
-                  y="3.5"
-                  width={width}
-                  height={height}
-                  rx="13"
-                  aria-hidden="true"
-                />
-              )}
-
-              {kind === 'gate' ? (
-                <polygon class="arch__node-box" points={octPoints(width, height, 10)} />
-              ) : (
-                <rect
-                  class:list={{
-                    'arch__node-box': true,
-                    'is-store': kind === 'store',
-                    'is-external': kind === 'external'
-                  }}
-                  width={width}
-                  height={height}
-                  rx={kind === 'client' ? 18 : 13}
-                />
-              )}
-
-              {kind === 'store' && (
-                <path
-                  class="arch__node-cap"
-                  d={`M 8 10 Q ${width / 2} 15 ${width - 8} 10`}
-                  aria-hidden="true"
-                />
-              )}
-
-              {kind === 'gate' && (
-                <polygon
-                  class="arch__node-glyph"
-                  points={`12,${height - 13} 15.5,${height - 16.5} 19,${height - 13} 15.5,${height - 9.5}`}
-                  aria-hidden="true"
-                />
-              )}
-
-              {kind === 'worker' && (
-                <circle class="arch__node-glyph" cx="13" cy={height - 12} r="2.2" aria-hidden="true" />
-              )}
-
-              {kind === 'stream' && (
-                <path
-                  class="arch__node-glyph is-stroke"
-                  d={`M ${width - 18} ${height - 15} l 3.5 3 l -3.5 3 m 4.5 -6 l 3.5 3 l -3.5 3`}
-                  aria-hidden="true"
-                />
-              )}
-
-              {badgeText && (
-                <g class="arch__badge" transform="translate(10 0)">
-                  <rect x="0" y="-7.5" width={badgeW} height="15" rx="7.5" />
-                  <text x={badgeW / 2} y="0" dominant-baseline="central">{badgeText}</text>
-                </g>
-              )}
-
-              {node.tag && (
-                <g
-                  class="arch__node-tag"
-                  transform={'translate(' + (width - tagW - 10) + ' 0)'}
-                  aria-hidden="true"
-                >
-                  <rect x="0" y="-7.5" width={tagW} height="15" rx="5" />
-                  <text x={tagW / 2} y="0" dominant-baseline="central">{node.tag}</text>
-                </g>
-              )}
-
-              <text class="arch__node-label" x={width / 2} y={node.sub ? 29 : 36}>{node.label}</text>
-              {node.sub && <text class="arch__node-sub" x={width / 2} y={46}>{node.sub}</text>}
+      {/* Smooth Excalidraw rounded-elbow connectors */}
+      {renderedEdges.map((edge) => (
+        <g>
+          <path
+            d={edge.lineD}
+            fill="none"
+            stroke={edge.col}
+            stroke-width="1.6"
+            stroke-dasharray={edge.dashed ? '6 5' : undefined}
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+          <path
+            d={edge.headD}
+            fill="none"
+            stroke={edge.col}
+            stroke-width="1.6"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+          {edge.label && edge.lx !== undefined && edge.ly !== undefined && (
+            <g>
+              <rect
+                x={fmt(edge.lx - edge.lw / 2)}
+                y={fmt(edge.ly - 10)}
+                width={fmt(edge.lw)}
+                height="18"
+                rx="4"
+                fill="#ffffff"
+              />
+              <text
+                x={fmt(edge.lx)}
+                y={fmt(edge.ly + 3)}
+                text-anchor="middle"
+                class="arch__sketch"
+                font-size="11.5"
+                fill={edge.col}
+              >
+                {edge.label}
+              </text>
             </g>
-          );
-        })}
-      </g>
+          )}
+        </g>
+      ))}
+
+      {/* Unified single-color Excalidraw step cards & database cylinders */}
+      {renderedNodes.map((node) => (
+        <g>
+          {node.kind === 'db' ? (
+            <>
+              <path d={node.fillD} fill={FILL} />
+              <path
+                d={node.secondary}
+                fill="none"
+                stroke={STROKE}
+                stroke-width="0.95"
+                opacity="0.24"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+              <path
+                d={node.primary}
+                fill="none"
+                stroke={STROKE}
+                stroke-width="1.55"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </>
+          ) : (
+            <>
+              <rect x={fmt(node.left)} y={fmt(node.top)} width={node.w} height={node.h} rx={fmt(node.rx)} fill={FILL} />
+              {node.kind !== 'dashed' && (
+                <path
+                  d={node.secondary}
+                  fill="none"
+                  stroke={STROKE}
+                  stroke-width="0.95"
+                  opacity="0.24"
+                  stroke-linecap="round"
+                />
+              )}
+              <path
+                d={node.primary}
+                fill="none"
+                stroke={STROKE}
+                stroke-width="1.55"
+                stroke-dasharray={node.kind === 'dashed' ? '7 5' : undefined}
+                stroke-linecap="round"
+              />
+            </>
+          )}
+
+          {/* Crisp numbered step badge */}
+          <circle cx={fmt(node.bx)} cy={fmt(node.by)} r="10.5" fill="#ffffff" stroke={STROKE} stroke-width="1.35" />
+          <text
+            x={fmt(node.bx)}
+            y={fmt(node.by + 3.8)}
+            text-anchor="middle"
+            class="arch__sketch"
+            font-size="10.5"
+            font-weight="700"
+            fill={STROKE}
+          >
+            {node.step}
+          </text>
+
+          <text
+            x={fmt(node.cx)}
+            y={fmt(node.labelY)}
+            text-anchor="middle"
+            class="arch__sketch"
+            font-size="13"
+            font-weight="700"
+            fill={INK}
+          >
+            {node.label}
+          </text>
+          {node.sub && (
+            <text
+              x={fmt(node.cx)}
+              y={fmt(node.subY)}
+              text-anchor="middle"
+              class="arch__sketch"
+              font-size="11"
+              fill={SUB_INK}
+            >
+              {node.sub}
+            </text>
+          )}
+        </g>
+      ))}
     </svg>
   </div>
-
-  <div class="arch__controls">
-    {graph.scenarios && graph.scenarios.length > 0 && (
-      <div class="arch__scenarios" role="group" aria-label={activeLang === 'ar' ? 'مسارات سريعة' : 'Scenarios'}>
-        {graph.scenarios.map((scenario) => (
-          <button
-            type="button"
-            class:list={{ 'arch__scenario': true, 'is-active': scenario.stepIndex === 0 }}
-            data-arch-scenario={scenario.stepIndex}
-          >
-            <span>{activeLang === 'ar' ? scenario.labelAr : scenario.labelEn}</span>
-            {scenario.badge && <span class="arch__scenario-badge" dir="ltr">{scenario.badge}</span>}
-          </button>
-        ))}
-      </div>
-    )}
-
-    <div class="arch__bar" dir="ltr">
-      <button type="button" class="arch__btn" data-arch-prev aria-label={activeLang === 'ar' ? 'الخطوة السابقة' : 'Previous step'}>←</button>
-      <button type="button" class="arch__play" data-arch-play>
-        <span class="arch__play-icon" aria-hidden="true">▶</span>
-        <span data-arch-play-label>{playLabel}</span>
-      </button>
-      <button type="button" class="arch__btn" data-arch-next aria-label={activeLang === 'ar' ? 'الخطوة التالية' : 'Next step'}>→</button>
-      <span class="arch__count" data-arch-count>01 / {String(flow.steps.length).padStart(2, '0')}</span>
-    </div>
-
-    <ol class="arch__track" role="tablist" aria-label={flow.title}>
-      {flow.steps.map((step, index) => (
-        <li role="presentation">
-          <button
-            type="button"
-            role="tab"
-            class:list={{ 'arch__tab': true, 'is-active': index === 0 }}
-            data-arch-step={index}
-            aria-selected={index === 0 ? 'true' : 'false'}
-            aria-controls={id + '-panel-' + index}
-            id={id + '-tab-' + index}
-          >
-            <span class="arch__tab-num" dir="ltr">{String(index + 1).padStart(2, '0')}</span>
-            <span class="arch__tab-label">{step.label}</span>
-          </button>
-        </li>
-      ))}
-    </ol>
-  </div>
-  <div class="arch__progress" aria-hidden="true"><i data-arch-progress></i></div>
-
-  <div class="arch__panels">
-    {flow.steps.map((step, index) => (
-      <article
-        class:list={{ 'arch__panel': true, 'is-active': index === 0 }}
-        id={id + '-panel-' + index}
-        role="tabpanel"
-        aria-labelledby={id + '-tab-' + index}
-        data-panel={index}
-      >
-        <h3>
-          <span class="arch__step" dir="ltr">{String(index + 1).padStart(2, '0')}</span>
-          <span class="arch__title-text">{step.title}</span>
-          {step.metric && <span class="arch__metric" dir="ltr">{step.metric}</span>}
-        </h3>
-        {step.trace && (
-          <div class="arch__trace" dir="ltr">
-            <span class="arch__trace-dot" aria-hidden="true"></span>
-            <code>{step.trace}</code>
-          </div>
-        )}
-        <p>{step.body}</p>
-        {step.notes && (
-          <ul class="arch__notes">
-            {step.notes.map((note) => <li>{note}</li>)}
-          </ul>
-        )}
-      </article>
-    ))}
-  </div>
-
-  <script type="application/json" data-arch-data set:html={JSON.stringify({ steps: graph.steps })} />
 </section>
-
-<style>
-  /* Multi-zone swimlanes */
-  .arch__frame.is-accent rect {
-    fill: color-mix(in srgb, var(--arch-accent-soft) 36%, transparent);
-    stroke: color-mix(in srgb, var(--arch-accent) 42%, var(--rule));
-    stroke-dasharray: none;
-  }
-  .arch__frame.is-accent .arch__frame-tag rect {
-    fill: var(--bg);
-    stroke: color-mix(in srgb, var(--arch-accent) 55%, var(--rule));
-  }
-
-  /* Semantic node geometries */
-  .arch__node-stack {
-    fill: var(--pill);
-    stroke: var(--rule);
-    stroke-width: 1;
-    transition: stroke 180ms ease, fill 180ms ease;
-  }
-  .arch__node.is-active .arch__node-stack {
-    stroke: var(--arch-accent);
-    fill: var(--arch-accent-soft);
-  }
-
-  .arch__node-cap {
-    fill: none;
-    stroke: var(--rule);
-    stroke-width: 1;
-    pointer-events: none;
-    transition: stroke 180ms ease;
-  }
-  .arch__node.is-active .arch__node-cap {
-    stroke: color-mix(in srgb, var(--arch-accent-on) 45%, transparent);
-  }
-  .arch__node.is-active:not(.is-primary) .arch__node-cap {
-    stroke: color-mix(in srgb, var(--arch-accent) 45%, var(--rule));
-  }
-
-  .arch__node-glyph {
-    fill: var(--muted-3);
-    pointer-events: none;
-    transition: fill 180ms ease, stroke 180ms ease;
-  }
-  .arch__node-glyph.is-stroke {
-    fill: none;
-    stroke: var(--muted-3);
-    stroke-width: 1.25;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-  }
-  .arch__node.is-active .arch__node-glyph {
-    fill: color-mix(in srgb, var(--arch-accent-on) 70%, transparent);
-  }
-  .arch__node.is-active .arch__node-glyph.is-stroke {
-    fill: none;
-    stroke: color-mix(in srgb, var(--arch-accent-on) 70%, transparent);
-  }
-  .arch__node.is-active:not(.is-primary) .arch__node-glyph {
-    fill: var(--arch-accent);
-  }
-  .arch__node.is-active:not(.is-primary) .arch__node-glyph.is-stroke {
-    fill: none;
-    stroke: var(--arch-accent);
-  }
-
-  /* Node mono tag on top-right edge */
-  .arch__node-tag rect {
-    fill: var(--pill);
-    stroke: var(--rule);
-    stroke-width: 1;
-    transition: stroke 180ms ease, fill 180ms ease;
-  }
-  .arch__node-tag text {
-    font-family: 'Geist Mono', ui-monospace, monospace;
-    font-size: 7.5px;
-    fill: var(--muted-2);
-    text-anchor: middle;
-    transition: fill 180ms ease;
-  }
-  .arch__node.is-active .arch__node-tag rect {
-    fill: var(--bg);
-    stroke: var(--arch-accent);
-  }
-  .arch__node.is-active .arch__node-tag text {
-    fill: var(--arch-accent);
-    font-weight: 600;
-  }
-
-  /* Edge variants */
-  .arch__edge.is-branch .arch__edge-path {
-    stroke: var(--muted-2);
-  }
-  .arch__edge.is-feedback .arch__edge-path {
-    stroke: color-mix(in srgb, var(--arch-accent) 45%, var(--muted-3));
-  }
-  .arch__edge.is-feedback .arch__edge-tag rect {
-    stroke-dasharray: 2 2;
-  }
-
-  /* Scenario jump chips */
-  .arch__scenarios {
-    flex: 1 0 100%;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.4rem;
-    margin-bottom: 0.15rem;
-  }
-  .arch:not(.is-interactive) .arch__scenarios {
-    display: none;
-  }
-  .arch__scenario {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.4rem;
-    padding: 0.22rem 0.62rem;
-    border: 1px dashed var(--rule);
-    border-radius: 999px;
-    background: none;
-    color: var(--muted-2);
-    font-family: inherit;
-    font-size: 0.72rem;
-    line-height: 1.3;
-    cursor: pointer;
-    transition: color 140ms ease, border-color 140ms ease, background-color 140ms ease;
-  }
-  .arch__scenario:hover {
-    color: var(--ink);
-    border-color: var(--muted-3);
-    background: var(--pill);
-  }
-  .arch__scenario.is-active {
-    color: var(--arch-accent);
-    border-style: solid;
-    border-color: var(--arch-accent);
-    background: var(--arch-accent-soft);
-    font-weight: 500;
-  }
-  .arch__scenario-badge {
-    font-family: 'Geist Mono', ui-monospace, monospace;
-    font-size: 0.625rem;
-    color: var(--muted);
-    padding: 0.02rem 0.32rem;
-    border-radius: 4px;
-    background: var(--pill);
-  }
-  .arch__scenario.is-active .arch__scenario-badge {
-    color: var(--arch-accent);
-    background: color-mix(in srgb, var(--bg) 75%, transparent);
-  }
-
-  /* Live mono step trace */
-  .arch__trace {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.5rem;
-    max-width: 100%;
-    overflow-x: auto;
-    margin: 0.2rem 0 0.5rem;
-    padding: 0.34rem 0.68rem;
-    border: 1px solid var(--rule);
-    border-radius: 8px;
-    background: var(--pill);
-    font-family: 'Geist Mono', ui-monospace, monospace;
-    font-size: 0.72rem;
-    line-height: 1.4;
-    color: var(--ink);
-  }
-  .arch__trace code {
-    font-family: inherit;
-    font-size: inherit;
-    background: none;
-    padding: 0;
-    white-space: nowrap;
-  }
-  .arch__trace-dot {
-    width: 6px;
-    height: 6px;
-    flex: 0 0 auto;
-    border-radius: 999px;
-    background: var(--arch-accent);
-    box-shadow: 0 0 0 3px var(--arch-accent-soft);
-  }
-
-  @media print {
-    .arch__scenarios {
-      display: none !important;
-    }
-  }
-</style>
-
-<script>
-  import { animate } from 'motion/mini';
-
-  interface StepState {
-    nodes: string[];
-    edges?: Array<[string, string]>;
-  }
-
-  interface StepData {
-    steps: StepState[];
-  }
-
-  document.querySelectorAll<HTMLElement>('[data-arch]').forEach((section) => {
-    const dataEl = section.querySelector<HTMLScriptElement>('[data-arch-data]');
-    if (!dataEl?.textContent) return;
-    const data = JSON.parse(dataEl.textContent) as StepData;
-
-    const nodes = Array.from(section.querySelectorAll<SVGGElement>('[data-node]'));
-    const edges = Array.from(section.querySelectorAll<SVGGElement>('.arch__edge'));
-    const panels = Array.from(section.querySelectorAll<HTMLElement>('[data-panel]'));
-    const tabs = Array.from(section.querySelectorAll<HTMLButtonElement>('[data-arch-step]'));
-    const scenarios = Array.from(section.querySelectorAll<HTMLButtonElement>('[data-arch-scenario]'));
-    const track = section.querySelector<HTMLElement>('.arch__track');
-    const count = section.querySelector<HTMLElement>('[data-arch-count]');
-    const progress = section.querySelector<HTMLElement>('[data-arch-progress]');
-    const playText = section.querySelector<HTMLElement>('[data-arch-play-label]');
-    const playButton = section.querySelector<HTMLButtonElement>('[data-arch-play]');
-    const playLabel = section.dataset.playLabel ?? 'Play';
-    const pauseLabel = section.dataset.pauseLabel ?? 'Pause';
-    const markerBase = section.dataset.marker ?? '';
-    if (!nodes.length || !panels.length) return;
-
-    const reduceMotion =
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-    section.classList.add('is-interactive');
-    let current = 0;
-    let playing = false;
-    let timer: number | undefined;
-    let drawings: Array<{ stop: () => void }> = [];
-    let drawnPaths: SVGPathElement[] = [];
-    let drawToken = 0;
-
-    const pad = (value: number): string => String(value).padStart(2, '0');
-
-    /** Stop route animations and hand every path back to the stylesheet. */
-    const stopDrawing = (): void => {
-      drawToken += 1;
-      drawings.forEach((drawing) => drawing.stop());
-      drawings = [];
-      drawnPaths.forEach((path) => {
-        path.style.strokeDasharray = '';
-        path.style.strokeDashoffset = '';
-      });
-      drawnPaths = [];
-    };
-
-    /** Draw every active route from its source to its target. */
-    const drawRoutes = (): void => {
-      if (reduceMotion) return;
-      const state = data.steps[current] ?? { nodes: [], edges: [] };
-      const orderedKeys = (state.edges ?? []).map(([from, to]) => from + '->' + to);
-      const edgeByKey = new Map(
-        edges.map((edge) => [(edge.dataset.from ?? '') + '->' + (edge.dataset.to ?? ''), edge])
-      );
-      const paths = orderedKeys
-        .map((key) => edgeByKey.get(key)?.querySelector<SVGPathElement>('.arch__edge-path'))
-        .filter((path): path is SVGPathElement => Boolean(path));
-
-      const lengths = paths.map((path) => path.getTotalLength());
-      if (!paths.length || lengths.every((length) => !length)) return;
-
-      const token = drawToken;
-      drawnPaths = paths;
-      const stepDur = paths.length > 2 ? 0.25 : paths.length > 1 ? 0.3 : 0.38;
-      const stepStagger = paths.length > 2 ? 0.08 : paths.length > 1 ? 0.11 : 0;
-
-      paths.forEach((path, index) => {
-        const length = lengths[index];
-        if (!length) return;
-        path.style.strokeDasharray = String(length);
-        path.style.strokeDashoffset = String(length);
-      });
-
-      drawings = paths.map((path, index) => {
-        const length = lengths[index];
-        return animate(0, 1, {
-          duration: stepDur,
-          delay: index * stepStagger,
-          ease: [0.22, 1, 0.36, 1],
-          onUpdate: (value: number) => {
-            if (length) path.style.strokeDashoffset = String(length * (1 - value));
-          }
-        }) as unknown as { stop: () => void };
-      });
-
-      const totalMs = Math.ceil((stepDur + (paths.length - 1) * stepStagger) * 1000) + 50;
-      // once every route has drawn itself, drop the inline dash styles entirely
-      window.setTimeout(() => {
-        if (token === drawToken) {
-          drawnPaths.forEach((path) => {
-            path.style.strokeDasharray = '';
-            path.style.strokeDashoffset = '';
-          });
-          drawings = [];
-          drawnPaths = [];
-        }
-      }, totalMs);
-    };
-
-    const show = (index: number, animateRoute: boolean): void => {
-      const state = data.steps[index] ?? { nodes: [], edges: [] };
-      const activeNodes = new Set(state.nodes ?? []);
-      const activeEdges = new Set((state.edges ?? []).map(([from, to]) => from + '->' + to));
-      const primary = state.nodes?.[0];
-
-      stopDrawing();
-
-      nodes.forEach((node) => {
-        const nodeId = node.dataset.node ?? '';
-        node.classList.toggle('is-active', activeNodes.has(nodeId));
-        node.classList.toggle('is-primary', nodeId === primary);
-      });
-
-      edges.forEach((edge) => {
-        const key = (edge.dataset.from ?? '') + '->' + (edge.dataset.to ?? '');
-        const isPath = activeEdges.has(key);
-        const touches = activeNodes.has(edge.dataset.from ?? '') || activeNodes.has(edge.dataset.to ?? '');
-        edge.classList.toggle('is-path', isPath);
-        edge.classList.toggle('is-touch', touches && !isPath);
-        const path = edge.querySelector<SVGPathElement>('.arch__edge-path');
-        if (path) {
-          const suffix = isPath ? '-active' : touches ? '-touch' : '';
-          path.setAttribute('marker-end', 'url(#' + markerBase + suffix + ')');
-        }
-      });
-
-      tabs.forEach((tab, tabIndex) => {
-        const active = tabIndex === index;
-        tab.classList.toggle('is-active', active);
-        tab.setAttribute('aria-selected', active ? 'true' : 'false');
-      });
-
-      scenarios.forEach((btn) => {
-        const active = Number(btn.dataset.archScenario) === index;
-        btn.classList.toggle('is-active', active);
-      });
-
-      panels.forEach((panel, panelIndex) => panel.classList.toggle('is-active', panelIndex === index));
-      if (count) count.textContent = pad(index + 1) + ' / ' + pad(panels.length);
-      if (progress) progress.style.width = ((index + 1) / panels.length) * 100 + '%';
-
-      if (animateRoute) drawRoutes();
-    };
-
-    const stopPlay = (): void => {
-      playing = false;
-      window.clearTimeout(timer);
-      stopDrawing();
-      playButton?.classList.remove('is-playing');
-      if (playText) playText.textContent = playLabel;
-    };
-
-    const select = (index: number): void => {
-      if (playing) stopPlay();
-      current = ((index % panels.length) + panels.length) % panels.length;
-      show(current, true);
-    };
-
-    const play = (): void => {
-      if (playing) {
-        stopPlay();
-        return;
-      }
-      playing = true;
-      playButton?.classList.add('is-playing');
-      if (playText) playText.textContent = pauseLabel;
-      if (current >= panels.length - 1) {
-        current = 0;
-        show(0, true);
-      } else {
-        current += 1;
-        show(current, true);
-      }
-
-      const tick = (): void => {
-        if (!playing) return;
-        if (current >= panels.length - 1) {
-          timer = window.setTimeout(stopPlay, 1300);
-          return;
-        }
-        current += 1;
-        show(current, true);
-        timer = window.setTimeout(tick, 1350);
-      };
-      timer = window.setTimeout(tick, 1350);
-    };
-
-    const stepIndexesFor = (nodeId: string): number[] =>
-      data.steps
-        .map((step, index) => (step.nodes?.includes(nodeId) ? index : -1))
-        .filter((index) => index >= 0);
-
-    const activateNode = (nodeId: string): void => {
-      const indexes = stepIndexesFor(nodeId);
-      if (!indexes.length) return;
-      const at = indexes.indexOf(current);
-      const next = at >= 0 && indexes.length > 1 ? indexes[(at + 1) % indexes.length] : indexes[0];
-      select(next);
-    };
-
-    section.querySelector('[data-arch-prev]')?.addEventListener('click', () => select(current - 1));
-    section.querySelector('[data-arch-next]')?.addEventListener('click', () => select(current + 1));
-    playButton?.addEventListener('click', play);
-    tabs.forEach((tab, index) => tab.addEventListener('click', () => select(index)));
-    scenarios.forEach((btn) =>
-      btn.addEventListener('click', () => {
-        const target = Number(btn.dataset.archScenario);
-        if (!Number.isNaN(target)) select(target);
-      })
-    );
-
-    nodes.forEach((node) => {
-      const nodeId = node.dataset.node ?? '';
-      node.addEventListener('click', () => activateNode(nodeId));
-      node.addEventListener('keydown', (event) => {
-        const key = (event as KeyboardEvent).key;
-        if (key === 'Enter' || key === ' ') {
-          event.preventDefault();
-          activateNode(nodeId);
-        }
-      });
-    });
-
-    const rtl = track ? getComputedStyle(track).direction === 'rtl' : false;
-    section.addEventListener('keydown', (event) => {
-      const key = (event as KeyboardEvent).key;
-      const nextKey = rtl ? 'ArrowLeft' : 'ArrowRight';
-      const prevKey = rtl ? 'ArrowRight' : 'ArrowLeft';
-      if (key === nextKey || key === 'ArrowDown') {
-        event.preventDefault();
-        select(current + 1);
-      } else if (key === prevKey || key === 'ArrowUp') {
-        event.preventDefault();
-        select(current - 1);
-      } else if (key === 'Home') {
-        event.preventDefault();
-        select(0);
-      } else if (key === 'End') {
-        event.preventDefault();
-        select(panels.length - 1);
-      }
-    });
-
-    if (section.classList.contains('is-revealed')) {
-      show(0, true);
-    } else if ('IntersectionObserver' in window) {
-      show(0, false);
-    }
-
-    // fade the stages in the first time the map scrolls into view
-    if ('IntersectionObserver' in window) {
-      const observer = new IntersectionObserver(
-        (entries) => {
-          entries.forEach((entry) => {
-            if (entry.isIntersecting) {
-              section.classList.add('is-revealed');
-              drawRoutes();
-              observer.disconnect();
-            }
-          });
-        },
-        { threshold: 0.01 }
-      );
-      observer.observe(section);
-    } else {
-      section.classList.add('is-revealed');
-      show(0, true);
-    }
-  });
-</script>
