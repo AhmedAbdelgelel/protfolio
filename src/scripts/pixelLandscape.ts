@@ -1,19 +1,19 @@
 /**
- * Full-viewport WebGL2 Painterly Pixel-Art + 4x4 Ordered Bayer Dither Landscape Engine
+ * Optimized Full-Viewport WebGL2 Painterly Pixel-Art + 4x4 Ordered Bayer Dither Landscape Engine
  *
- * Composition & depth-ordered parallax layers:
- *   1. Deep twilight sky with fine Bayer dither gradient, 1px & '+' cross stars,
- *      and occasional bright-headed shooting stars with tapered fading trails
- *   2. Refined Moon (night) & Sun (day) with 900ms parabolic orbital arc (0.22x),
- *      loose flocks of curved, flapping day birds (0.09x), and volumetric 2-tap
- *      self-shadowed cumulus banks + traveling clouds in front of them (0.12x–0.18x)
- *   3. Physically inspired calm horizon sea with true sky & cloud mirror reflections,
- *      Schlick Fresnel, dispersive 4-octave wave normals, interactive click ripples,
- *      a subtly blended coordinated fish school with swimming tails and fins,
- *      slope-aligned specular shimmer glints, and 8 gravity splash droplets (0.40x)
- *   4. U-shaped foreground coastal meadow of 3 overlapping tiers of gracefully arching
- *      curved grass fronds with root ambient occlusion, backlit subsurface translucency,
- *      coherent 2D traveling wind waves, per-tier springs & cursor repulsion (0.65x–1.0x)
+ * Rendering & caching architecture:
+ *   - Pre-baked 256x256 tileable RGBA noise LUT (uNoiseTex) replaces procedural 4-octave FBM loops
+ *   - Two-pass pipeline with offscreen Sky FBO cache (uSkyTex):
+ *       Pass 1 (SKY_FRAG_SRC): twilight sky, stars, shooting stars, moon/sun orbital arc,
+ *         day bird flocks, and 2-tap Beer-Lambert volumetric clouds rendered into an offscreen FBO.
+ *         Temporally throttled during calm idle and updated at full rate during transitions,
+ *         parallax motion, or active shooting stars.
+ *       Pass 2 (SCENE_FRAG_SRC): composites cached uSkyTex above the horizon, mirrors uSkyTex
+ *         in 1 texture lookup for true water reflections (eliminating duplicate cloud/celestial
+ *         raymarching on water pixels), renders dispersive waves, splashes, fish school,
+ *         specular glints, droplets, optimized 3-tier arching grass, and the water-drop reveal.
+ *   - Zero-allocation palette interpolation with dirty-flagged uniform uploads
+ *   - Constant-time Bayer 4x4 LUT + adaptive virtual resolution guard
  */
 
 export type PaletteId = 'nile-silt' | 'deep-moss' | 'basalt' | 'nocturne';
@@ -38,6 +38,27 @@ interface WorldPalette {
   grassFront: RGB;
   grassTip: RGB;
 }
+
+const PALETTE_KEYS = [
+  'skyTop',
+  'skyMid',
+  'skyLow',
+  'cloudHi',
+  'cloudLit',
+  'cloudShad',
+  'moon',
+  'sun',
+  'seaTop',
+  'seaMid',
+  'seaDeep',
+  'seaGlint',
+  'grassBack',
+  'grassMid',
+  'grassFront',
+  'grassTip'
+] as const;
+
+type PaletteKey = (typeof PALETTE_KEYS)[number];
 
 const hex = (h: string): RGB => {
   const c = h.replace('#', '');
@@ -212,76 +233,19 @@ void main() {
 }
 `;
 
-const FRAG_SRC = `#version 300 es
-precision highp float;
+// Shared GLSL helpers (constant-time Bayer 4x4, hash, ditherMix, LUT noise samplers)
+const COMMON_GLSL = `
+const float BAYER[16] = float[16](
+  0.03125, 0.53125, 0.15625, 0.65625,
+  0.78125, 0.28125, 0.90625, 0.40625,
+  0.21875, 0.71875, 0.09375, 0.59375,
+  0.96875, 0.46875, 0.84375, 0.34375
+);
 
-out vec4 fragColor;
-
-uniform float uTime;
-uniform vec2 uResolution;
-uniform vec2 uMouse;
-uniform float uMouseActive;
-uniform float uDayProgress;
-uniform float uWindGust;
-uniform float uMicroRipple;
-uniform float uReducedMotion;
-uniform float uIntroProgress;
-uniform vec3 uIntroDrop;
-uniform float uCloudOffset;
-uniform vec4 uWavePhases;
-uniform float uGrassBend[3];
-
-// Pre-blended palette uniforms
-uniform vec3 uSkyTop;
-uniform vec3 uSkyMid;
-uniform vec3 uSkyLow;
-uniform vec3 uCloudHi;
-uniform vec3 uCloudLit;
-uniform vec3 uCloudShad;
-uniform vec3 uMoonCol;
-uniform vec3 uSunCol;
-uniform vec3 uSeaTop;
-uniform vec3 uSeaMid;
-uniform vec3 uSeaDeep;
-uniform vec3 uSeaGlint;
-uniform vec3 uGrassBack;
-uniform vec3 uGrassMid;
-uniform vec3 uGrassFront;
-uniform vec3 uGrassTip;
-
-// Celestial coordinates (GL UV space, matched 1:1 with CPU hitboxes)
-uniform vec2 uMoonPos;
-uniform vec2 uSunPos;
-
-// Up to 3 water splashes: (x_uv, y_uv, age_sec, strength)
-uniform vec4 uSplashes[3];
-
-// 8 splash droplets: (x_uv, y_uv, alpha, 0)
-uniform vec4 uDrops[8];
-
-// 4x4 Ordered Bayer matrix normalized to (0, 1)
 float bayer4(vec2 p) {
-  int x = int(mod(p.x, 4.0));
-  int y = int(mod(p.y, 4.0));
-  int idx = y * 4 + x;
-  int m = 0;
-  if (idx == 0) m = 0;
-  else if (idx == 1) m = 8;
-  else if (idx == 2) m = 2;
-  else if (idx == 3) m = 10;
-  else if (idx == 4) m = 12;
-  else if (idx == 5) m = 4;
-  else if (idx == 6) m = 14;
-  else if (idx == 7) m = 6;
-  else if (idx == 8) m = 3;
-  else if (idx == 9) m = 11;
-  else if (idx == 10) m = 1;
-  else if (idx == 11) m = 9;
-  else if (idx == 12) m = 15;
-  else if (idx == 13) m = 7;
-  else if (idx == 14) m = 13;
-  else m = 5;
-  return (float(m) + 0.5) / 16.0;
+  int x = int(p.x) & 3;
+  int y = int(p.y) & 3;
+  return BAYER[(y << 2) | x];
 }
 
 float hash12(vec2 p) {
@@ -297,38 +261,56 @@ float hash11(float p) {
   return fract(p);
 }
 
-float valueNoise(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  vec2 u = f * f * (3.0 - 2.0 * f);
-  return mix(
-    mix(hash12(i + vec2(0.0, 0.0)), hash12(i + vec2(1.0, 0.0)), u.x),
-    mix(hash12(i + vec2(0.0, 1.0)), hash12(i + vec2(1.0, 1.0)), u.x),
-    u.y
-  );
-}
-
-float fbm(vec2 p) {
-  float v = 0.0;
-  float a = 0.5;
-  for (int i = 0; i < 4; i++) {
-    v += a * valueNoise(p);
-    p = p * 2.03 + vec2(11.3, 7.7);
-    a *= 0.5;
-  }
-  return v;
-}
-
-// Smooth Bayer-stepped color mix for fine painterly pixel-art bands
 vec3 ditherMix(vec3 c0, vec3 c1, float val, float thresh, float steps) {
   float s = clamp(val, 0.0, 1.0) * steps;
   float base = floor(s);
   float frac = s - base;
-  float level = (base + (frac > thresh ? 1.0 : 0.0)) / steps;
+  float level = (base + step(thresh, frac)) / steps;
   return mix(c0, c1, clamp(level, 0.0, 1.0));
 }
+`;
 
-// Signed puff helper for scalloped cumulus cloud banks (returns positive inside)
+// Sky FBO maps world uv.y in [SKY_Y_MIN, 1.0] into skyTex v in [0.0, 1.0]
+const SKY_Y_MIN = 0.34;
+const SKY_Y_SPAN = 1.0 - SKY_Y_MIN;
+
+// PASS 1: Offscreen Sky, Stars, Shooting Stars, Moon/Sun, Bird Flocks & Volumetric Clouds
+const SKY_FRAG_SRC = `#version 300 es
+precision highp float;
+
+out vec4 fragColor;
+
+uniform sampler2D uNoiseTex;
+uniform float uTime;
+uniform vec2 uResolution;
+uniform vec2 uSkyRes;
+uniform vec2 uMouse;
+uniform float uDayProgress;
+uniform float uReducedMotion;
+uniform float uCloudOffset;
+uniform vec2 uMoonPos;
+uniform vec2 uSunPos;
+
+uniform vec3 uSkyTop;
+uniform vec3 uSkyMid;
+uniform vec3 uSkyLow;
+uniform vec3 uCloudHi;
+uniform vec3 uCloudLit;
+uniform vec3 uCloudShad;
+uniform vec3 uMoonCol;
+uniform vec3 uSunCol;
+
+${COMMON_GLSL}
+
+// Period-16 tileable LUT samplers (1 hardware texture fetch vs 16 procedural hashes)
+float lutFbm3(vec2 p) {
+  return texture(uNoiseTex, p * 0.0625).b;
+}
+
+float lutFbm2(vec2 p) {
+  return texture(uNoiseTex, p * 0.0625).g;
+}
+
 float puff(vec2 p, vec2 c, vec2 r) {
   vec2 d = (p - c) / r;
   return 1.0 - dot(d, d);
@@ -341,8 +323,6 @@ float sdSegment(vec2 p, vec2 a, vec2 b) {
   return length(pa - ba * h);
 }
 
-// A tiny gull silhouette: swept curved wings, tapered body, head, beak and tail fan.
-// All coordinates are local to the bird, with +/-1 being the wing tips.
 float birdSilhouette(vec2 p, float flap, float size) {
   float side = p.x < 0.0 ? -1.0 : 1.0;
   float tipY = mix(-0.30, 0.48, flap);
@@ -372,8 +352,6 @@ float birdSilhouette(vec2 p, float flap, float size) {
   return max(max(wing, body), max(max(head, beak), tail));
 }
 
-// Distant birds travel as two loose, coordinated flocks. Pixel snapping and
-// tapered one-pixel wing edges keep the silhouettes crisp at virtual resolution.
 vec3 applyBirdFlocks(vec3 col, vec2 uv, float t, float thresh) {
   float dayVis = smoothstep(0.12, 0.58, uDayProgress);
   if (dayVis < 0.01) return col;
@@ -420,84 +398,11 @@ vec3 applyBirdFlocks(vec3 col, vec2 uv, float t, float thresh) {
     }
   }
 
-  // Fine Bayer breakup softens distant edges without turning birds into dots.
   coverage *= 0.92 + 0.08 * step(thresh, coverage);
   vec3 birdCol = mix(uCloudShad, uSkyTop, 0.28) * 0.82;
   return mix(col, birdCol, clamp(coverage * dayVis, 0.0, 0.82));
 }
 
-// A tapered fish with a rounded nose, narrow caudal peduncle, forked wagging
-// tail, and small dorsal/ventral fins. Local +X is the swimming direction.
-float fishSilhouette(vec2 p, float tailSwing, float size) {
-  float aa = 0.50 / max(1.0, size);
-  float bodyX = (p.x - 0.02) / 0.82;
-  float bodyH = 0.28 * sqrt(max(0.0, 1.0 - bodyX * bodyX));
-  bodyH *= mix(0.76, 1.0, smoothstep(-0.78, 0.70, p.x));
-  float bodyD = max(abs(p.y) - bodyH, max(-0.80 - p.x, p.x - 0.84));
-  float body = 1.0 - smoothstep(0.0, aa, bodyD);
-
-  vec2 tailP = p;
-  tailP.y -= (p.x + 0.64) * tailSwing;
-  float tailWidth = 0.055 + max(0.0, -p.x - 0.62) * 0.48;
-  float tailD = max(abs(tailP.y) - tailWidth, max(-1.30 - p.x, p.x + 0.60));
-  float tail = 1.0 - smoothstep(0.0, aa, tailD);
-  float notchWidth = max(0.0, -p.x - 1.0) * 0.52;
-  float notchZone = 1.0 - smoothstep(-1.18, -0.98, p.x);
-  float notch = (1.0 - smoothstep(notchWidth, notchWidth + aa, abs(tailP.y))) * notchZone;
-  tail *= 1.0 - notch;
-
-  float dorsalPeak = 0.13 + 0.34 * max(0.0, 1.0 - abs((p.x + 0.06) / 0.32));
-  float dorsalD = max(max(-0.38 - p.x, p.x - 0.26), max(0.12 - p.y, p.y - dorsalPeak));
-  float dorsal = 1.0 - smoothstep(0.0, aa, dorsalD);
-  float ventralDepth = -0.12 - 0.30 * max(0.0, 1.0 - abs((p.x - 0.06) / 0.28));
-  float ventralD = max(max(-0.22 - p.x, p.x - 0.34), max(ventralDepth - p.y, p.y + 0.12));
-  float ventral = 1.0 - smoothstep(0.0, aa, ventralD);
-
-  return max(max(body, tail), max(dorsal, ventral));
-}
-
-// Seven fish share a slow school trajectory, with small phase-lagged weaving
-// and tail strokes rather than independent random motion.
-vec3 applyFishSchool(vec3 col, vec2 uv, float horizonY, float t, float thresh) {
-  float schoolX = mod(0.24 + t * 0.010 + 0.18, 1.36) - 0.18;
-  float schoolY = horizonY - 0.105 + sin(t * 0.25) * 0.008;
-  vec2 schoolCenter = vec2(schoolX, schoolY) * uResolution;
-  vec2 schoolDelta = uv * uResolution - schoolCenter;
-  if (abs(schoolDelta.x) > 105.0 || abs(schoolDelta.y) > 48.0) return col;
-
-  float coverage = 0.0;
-  for (int i = 0; i < 7; i++) {
-    float fi = float(i);
-    float seed = hash11(fi * 23.17 + 8.4);
-    vec2 offset = vec2(
-      6.0 - fi * 10.5 + sin(fi * 2.2) * 3.0,
-      sin(fi * 1.85 + 0.4) * 11.0 + (seed - 0.5) * 4.0
-    );
-    offset += vec2(
-      sin(t * 0.48 + fi * 0.72) * 1.2,
-      sin(t * 0.82 + fi * 0.65) * 1.8
-    );
-
-    float size = 4.2 + seed * 1.6;
-    vec2 center = floor(schoolCenter + offset) + 0.5;
-    vec2 localPx = uv * uResolution - center;
-    if (abs(localPx.x) > size * 1.55 || abs(localPx.y) > size * 0.85) continue;
-
-    vec2 q = localPx / size;
-    q.y -= q.x * sin(t * 0.55 + fi * 0.8) * 0.055;
-    float tailSwing = sin(t * (5.2 + seed * 0.90) - fi * 0.42) * 0.24;
-    float fish = fishSilhouette(q, tailSwing, size);
-    coverage = max(coverage, fish * (0.76 + seed * 0.12));
-  }
-
-  coverage *= 0.90 + 0.10 * step(thresh, coverage);
-  float waterClarity = mix(0.46, 0.52, uDayProgress);
-  vec3 fishCol = mix(uSeaDeep, uSeaMid, 0.22 + uDayProgress * 0.10);
-  return mix(col, fishCol, clamp(coverage * waterClarity, 0.0, 0.56));
-}
-
-// Two independent, long-period meteor events leave the sky empty most of the
-// time. Reduced motion holds just one tasteful mid-flight meteor still.
 vec3 applyShootingStars(vec3 col, vec2 px, float nightVis, float t, float thresh) {
   for (int i = 0; i < 2; i++) {
     if (uReducedMotion > 0.5 && i == 1) continue;
@@ -548,73 +453,75 @@ vec3 applyShootingStars(vec3 col, vec2 px, float nightVis, float t, float thresh
   return col;
 }
 
-// Evaluates sculpted framing cumulus banks (left & right corners, open starry center)
-// Returns vec3(density, heightInCloud, innerLight)
 vec3 evalCumulus(vec2 p) {
-  // Subtle bounded sway keeps the iconic corner framing intact while internal
-  // cloud wisps and ridges advect smoothly with uCloudOffset.
+  // Fast spatial rejection for open central night sky
+  if (p.y < 0.49 || (p.x > 0.39 && p.x < 0.56 && p.y > 0.60)) {
+    return vec3(-1.0, 0.0, 0.0);
+  }
+
   float gentleSway = sin(uCloudOffset * 2.1) * 0.012;
   vec2 pl = p - vec2(gentleSway, 0.0);
   vec2 pr = p - vec2(gentleSway * 0.85, 0.0);
 
-  float nFine = fbm(vec2(p.x * 14.5 - uCloudOffset * 2.15, p.y * 16.5)) - 0.5;
-  float nMed  = fbm(vec2(p.x * 6.5 - uCloudOffset * 0.96, p.y * 8.2)) - 0.5;
+  float nFine = lutFbm3(vec2(p.x * 14.5 - uCloudOffset * 2.15, p.y * 16.5)) - 0.5;
+  float nMed  = lutFbm2(vec2(p.x * 6.5 - uCloudOffset * 0.96, p.y * 8.2)) - 0.5;
   float ruffle = nFine * 0.30 + nMed * 0.24;
 
-  // --- LEFT DRAMATIC CUMULUS BANK (upper-left cascade sloping down toward center) ---
   float leftMain = -1.0;
-  leftMain = max(leftMain, puff(pl, vec2(0.025, 0.885), vec2(0.068, 0.088)));
-  leftMain = max(leftMain, puff(pl, vec2(0.088, 0.875), vec2(0.058, 0.072)));
-  leftMain = max(leftMain, puff(pl, vec2(0.128, 0.825), vec2(0.056, 0.058)));
-  leftMain = max(leftMain, puff(pl, vec2(0.185, 0.815), vec2(0.048, 0.052)));
-  leftMain = max(leftMain, puff(pl, vec2(0.232, 0.778), vec2(0.055, 0.036)));
-  leftMain = max(leftMain, puff(pl, vec2(0.285, 0.752), vec2(0.055, 0.022)));
-  leftMain = max(leftMain, puff(pl, vec2(0.06, 0.785), vec2(0.145, 0.046)));
-  float leftBaseCut = smoothstep(0.735 + nMed * 0.022, 0.766, pl.y);
-  leftMain = (leftMain + ruffle) * leftBaseCut;
-
-  // Slender detached wispy cloud streaks beneath left bank
   float leftWisp = -1.0;
-  leftWisp = max(leftWisp, puff(pl, vec2(0.04, 0.675), vec2(0.095, 0.017)));
-  leftWisp = max(leftWisp, puff(pl, vec2(0.14, 0.722), vec2(0.055, 0.010)));
-  leftWisp = max(leftWisp, puff(pl, vec2(0.095, 0.545), vec2(0.115, 0.022)));
-  leftWisp = max(leftWisp, puff(pl, vec2(0.175, 0.528), vec2(0.072, 0.015)));
-  leftWisp = (leftWisp + nFine * 0.32) * smoothstep(0.508, 0.528, pl.y);
+  if (pl.x < 0.42) {
+    leftMain = max(leftMain, puff(pl, vec2(0.025, 0.885), vec2(0.068, 0.088)));
+    leftMain = max(leftMain, puff(pl, vec2(0.088, 0.875), vec2(0.058, 0.072)));
+    leftMain = max(leftMain, puff(pl, vec2(0.128, 0.825), vec2(0.056, 0.058)));
+    leftMain = max(leftMain, puff(pl, vec2(0.185, 0.815), vec2(0.048, 0.052)));
+    leftMain = max(leftMain, puff(pl, vec2(0.232, 0.778), vec2(0.055, 0.036)));
+    leftMain = max(leftMain, puff(pl, vec2(0.285, 0.752), vec2(0.055, 0.022)));
+    leftMain = max(leftMain, puff(pl, vec2(0.06, 0.785), vec2(0.145, 0.046)));
+    float leftBaseCut = smoothstep(0.735 + nMed * 0.022, 0.766, pl.y);
+    leftMain = (leftMain + ruffle) * leftBaseCut;
 
-  // --- RIGHT DRAMATIC CUMULUS BANK (upper-right cascade sloping down-left) ---
+    leftWisp = max(leftWisp, puff(pl, vec2(0.04, 0.675), vec2(0.095, 0.017)));
+    leftWisp = max(leftWisp, puff(pl, vec2(0.14, 0.722), vec2(0.055, 0.010)));
+    leftWisp = max(leftWisp, puff(pl, vec2(0.095, 0.545), vec2(0.115, 0.022)));
+    leftWisp = max(leftWisp, puff(pl, vec2(0.175, 0.528), vec2(0.072, 0.015)));
+    leftWisp = (leftWisp + nFine * 0.32) * smoothstep(0.508, 0.528, pl.y);
+  }
+
   float rightMain = -1.0;
-  rightMain = max(rightMain, puff(pr, vec2(0.955, 0.835), vec2(0.075, 0.078)));
-  rightMain = max(rightMain, puff(pr, vec2(0.895, 0.818), vec2(0.060, 0.065)));
-  rightMain = max(rightMain, puff(pr, vec2(0.835, 0.788), vec2(0.055, 0.052)));
-  rightMain = max(rightMain, puff(pr, vec2(0.775, 0.752), vec2(0.062, 0.036)));
-  rightMain = max(rightMain, puff(pr, vec2(0.705, 0.726), vec2(0.068, 0.024)));
-  rightMain = max(rightMain, puff(pr, vec2(0.645, 0.708), vec2(0.048, 0.016)));
-  rightMain = max(rightMain, puff(pr, vec2(0.915, 0.746), vec2(0.145, 0.042)));
-  float rightBaseCut = smoothstep(0.698 + nMed * 0.022, 0.728, pr.y);
-  rightMain = (rightMain + ruffle) * rightBaseCut;
-
-  // Slender detached wispy cloud streaks beneath right bank
   float rightWisp = -1.0;
-  rightWisp = max(rightWisp, puff(pr, vec2(0.895, 0.682), vec2(0.088, 0.014)));
-  rightWisp = max(rightWisp, puff(pr, vec2(0.785, 0.695), vec2(0.055, 0.010)));
-  rightWisp = max(rightWisp, puff(pr, vec2(0.84, 0.555), vec2(0.115, 0.024)));
-  rightWisp = max(rightWisp, puff(pr, vec2(0.76, 0.538), vec2(0.068, 0.016)));
-  rightWisp = (rightWisp + nFine * 0.32) * smoothstep(0.518, 0.538, pr.y);
+  if (pr.x > 0.54) {
+    rightMain = max(rightMain, puff(pr, vec2(0.955, 0.835), vec2(0.075, 0.078)));
+    rightMain = max(rightMain, puff(pr, vec2(0.895, 0.818), vec2(0.060, 0.065)));
+    rightMain = max(rightMain, puff(pr, vec2(0.835, 0.788), vec2(0.055, 0.052)));
+    rightMain = max(rightMain, puff(pr, vec2(0.775, 0.752), vec2(0.062, 0.036)));
+    rightMain = max(rightMain, puff(pr, vec2(0.705, 0.726), vec2(0.068, 0.024)));
+    rightMain = max(rightMain, puff(pr, vec2(0.645, 0.708), vec2(0.048, 0.016)));
+    rightMain = max(rightMain, puff(pr, vec2(0.915, 0.746), vec2(0.145, 0.042)));
+    float rightBaseCut = smoothstep(0.698 + nMed * 0.022, 0.728, pr.y);
+    rightMain = (rightMain + ruffle) * rightBaseCut;
+
+    rightWisp = max(rightWisp, puff(pr, vec2(0.895, 0.682), vec2(0.088, 0.014)));
+    rightWisp = max(rightWisp, puff(pr, vec2(0.785, 0.695), vec2(0.055, 0.010)));
+    rightWisp = max(rightWisp, puff(pr, vec2(0.84, 0.555), vec2(0.115, 0.024)));
+    rightWisp = max(rightWisp, puff(pr, vec2(0.76, 0.538), vec2(0.068, 0.016)));
+    rightWisp = (rightWisp + nFine * 0.32) * smoothstep(0.518, 0.538, pr.y);
+  }
 
   float density = max(max(leftMain, rightMain), max(leftWisp, rightWisp));
+  if (density <= 0.0) return vec3(density, 0.0, 0.0);
 
   float isLeft = step(p.x, 0.5);
   float baseY = mix(0.70, 0.73, isLeft);
   float hNorm = clamp((p.y - baseY) / 0.21, 0.0, 1.0);
-  float ridgeNoise = fbm(vec2(p.x * 18.0 - uCloudOffset * 2.55, p.y * 22.0 + 3.1));
+  float ridgeNoise = lutFbm3(vec2(p.x * 18.0 - uCloudOffset * 2.55, p.y * 22.0 + 3.1));
   float wispRidge = smoothstep(0.46, 0.78, ridgeNoise);
   float lit = clamp(hNorm * 0.32 + wispRidge * 0.62 + (1.0 - smoothstep(0.04, 0.42, density)) * 0.10 - (1.0 - hNorm) * 0.22, 0.0, 1.0);
 
   return vec3(density, hNorm, lit);
 }
 
-// Delicate traveling cumulus formations advected smoothly across the mid-sky
 vec2 evalTravelingClouds(vec2 p) {
+  if (p.y < 0.49 || p.y > 0.80) return vec2(-1.0, 0.0);
   float bestDensity = -1.0;
   float bestLight = 0.0;
   for (int i = 0; i < 3; i++) {
@@ -627,7 +534,7 @@ vec2 evalTravelingClouds(vec2 p) {
     density = max(density, puff(p, vec2(x, y + 0.010), vec2(0.044, 0.025)));
     density = max(density, puff(p, vec2(x + 0.035, y), vec2(0.048, 0.018)));
     density = max(density, puff(p, vec2(x + 0.010, y - 0.008), vec2(0.074, 0.012)));
-    density += (fbm(vec2((p.x - x) * 19.0, (p.y - y) * 27.0 + fi * 3.7)) - 0.5) * 0.16;
+    density += (lutFbm2(vec2((p.x - x) * 19.0, (p.y - y) * 27.0 + fi * 3.7)) - 0.5) * 0.16;
     if (density > bestDensity) {
       bestDensity = density;
       bestLight = clamp(0.48 + (p.y - y) * 13.0 + fi * 0.06, 0.0, 1.0);
@@ -636,7 +543,6 @@ vec2 evalTravelingClouds(vec2 p) {
   return vec2(bestDensity, bestLight);
 }
 
-// Bayer-stepped twilight sky gradient (shared by Sky and Water Reflection)
 vec3 evalSkyGradient(vec2 uv, float horizonY, float thresh) {
   float skyH = clamp((uv.y - horizonY) / max(0.01, 1.0 - horizonY), 0.0, 1.0);
   float centerGlow = exp(-pow((uv.x - 0.5) * 1.45, 2.0)) * 0.14;
@@ -644,11 +550,9 @@ vec3 evalSkyGradient(vec2 uv, float horizonY, float thresh) {
 
   vec3 col;
   if (skyH < 0.44) {
-    float m = clamp(skyH / 0.44, 0.0, 1.0);
-    col = ditherMix(uSkyLow, uSkyMid, m, thresh, 7.0);
+    col = ditherMix(uSkyLow, uSkyMid, clamp(skyH / 0.44, 0.0, 1.0), thresh, 7.0);
   } else {
-    float m = clamp((skyH - 0.44) / 0.56, 0.0, 1.0);
-    col = ditherMix(uSkyMid, uSkyTop, m, thresh, 6.0);
+    col = ditherMix(uSkyMid, uSkyTop, clamp((skyH - 0.44) / 0.56, 0.0, 1.0), thresh, 6.0);
   }
 
   if (lowCurve * 0.32 > thresh && skyH < 0.35) {
@@ -659,17 +563,7 @@ vec3 evalSkyGradient(vec2 uv, float horizonY, float thresh) {
   return mix(col, mix(uSkyLow, uCloudLit, 0.24), horizonHaze);
 }
 
-// Celestial Moon (night) & Sun (day) shared by Sky and Water Reflection
-vec3 applyCelestials(
-  vec3 col,
-  vec2 uv,
-  vec2 celOff,
-  float horizonY,
-  float aspect,
-  float t,
-  float thresh,
-  bool isReflection
-) {
+vec3 applyCelestials(vec3 col, vec2 uv, vec2 celOff, float horizonY, float aspect, float t, float thresh) {
   vec2 mPos = uMoonPos - celOff;
   if (mPos.y > horizonY - 0.06) {
     vec2 md = (uv - mPos) * vec2(aspect, 1.0);
@@ -681,11 +575,10 @@ vec3 applyCelestials(
     col = mix(col, uMoonCol, halo * (0.82 + thresh * 0.18));
     if (mDist < mRad && mVis > 0.05) {
       vec2 cut = md - vec2(0.011, 0.007);
-      float discAlpha = isReflection ? 0.58 : 0.96;
       if (length(cut) > mRad * 0.84) {
-        col = mix(col, uMoonCol, clamp(mVis * discAlpha, 0.0, 1.0));
+        col = mix(col, uMoonCol, clamp(mVis * 0.96, 0.0, 1.0));
       } else if (0.16 * mVis > thresh) {
-        col = mix(col, uMoonCol, isReflection ? 0.09 : 0.14);
+        col = mix(col, uMoonCol, 0.14);
       }
     }
   }
@@ -703,22 +596,13 @@ vec3 applyCelestials(
     col = mix(col, uSunCol, sunHalo * (0.80 + thresh * 0.20));
     if (sDist < sRad && sVis > 0.05) {
       vec3 core = mix(uSunCol, vec3(1.0, 0.98, 0.92), smoothstep(sRad, 0.0, sDist) * 0.55);
-      col = mix(col, core, clamp(sVis * (isReflection ? 0.65 : 1.0), 0.0, 1.0));
+      col = mix(col, core, clamp(sVis, 0.0, 1.0));
     }
   }
   return col;
 }
 
-// Volumetric 2-tap Beer-Lambert self-shadowed cumulus + traveling clouds
-vec3 applyCloudLayers(
-  vec3 col,
-  vec2 uv,
-  vec2 par,
-  vec2 activeCelPos,
-  float thresh,
-  float opacityScale
-) {
-  // 1. Framing cumulus cloud banks (upper-left & upper-right)
+vec3 applyCloudLayers(vec3 col, vec2 uv, vec2 par, vec2 activeCelPos, float thresh) {
   vec2 cloudUv = uv + par * 0.12;
   vec3 cl = evalCumulus(cloudUv);
   float cDens = cl.x;
@@ -728,30 +612,24 @@ vec3 applyCloudLayers(
       vec2 toLight = activeCelPos - cloudUv;
       vec2 lightDir = toLight / max(0.001, length(toLight));
 
-      // Directional 2-tap optical thickness toward active Moon/Sun
       float tap1 = max(0.0, evalCumulus(cloudUv + lightDir * 0.018).x);
       float tap2 = max(0.0, evalCumulus(cloudUv + lightDir * 0.044).x);
-      float opticalDepth = tap1 * 0.65 + tap2 * 0.95;
-      float beer = exp(-opticalDepth * 2.4);
+      float beer = exp(-(tap1 * 0.65 + tap2 * 0.95) * 2.4);
 
       float edgeBand = 1.0 - smoothstep(0.02, 0.24, cDens);
       float rimSilver = edgeBand * smoothstep(0.30, 0.84, beer);
       float lit = clamp(beer * 0.54 + cl.z * 0.44 + rimSilver * 0.22 - (1.0 - cl.y) * 0.14, 0.0, 1.0);
 
-      vec3 cCol;
-      if (lit < 0.56) {
-        cCol = ditherMix(uCloudShad, uCloudLit, lit / 0.56, thresh, 4.0);
-      } else {
-        cCol = ditherMix(uCloudLit, uCloudHi, (lit - 0.56) / 0.44, thresh, 3.0);
-      }
+      vec3 cCol = lit < 0.56
+        ? ditherMix(uCloudShad, uCloudLit, lit / 0.56, thresh, 4.0)
+        : ditherMix(uCloudLit, uCloudHi, (lit - 0.56) / 0.44, thresh, 3.0);
       if (rimSilver > 0.34 && edgeSoft > 0.26) {
         cCol = mix(cCol, uCloudHi, clamp(rimSilver * 0.68, 0.0, 0.76));
       }
-      col = mix(col, cCol, 0.96 * opacityScale);
+      col = mix(col, cCol, 0.96);
     }
   }
 
-  // 2. Traveling mid-sky cumulus formations
   vec2 travelUv = uv + par * 0.18;
   vec2 driftingCloud = evalTravelingClouds(travelUv);
   if (driftingCloud.x > -0.02) {
@@ -761,8 +639,7 @@ vec3 applyCloudLayers(
       vec2 tLightDir = tToLight / max(0.001, length(tToLight));
       float tTap1 = max(0.0, evalTravelingClouds(travelUv + tLightDir * 0.014).x);
       float tTap2 = max(0.0, evalTravelingClouds(travelUv + tLightDir * 0.032).x);
-      float tOpt = tTap1 * 0.65 + tTap2 * 0.95;
-      float tBeer = exp(-tOpt * 2.4);
+      float tBeer = exp(-(tTap1 * 0.65 + tTap2 * 0.95) * 2.4);
       float tRim = (1.0 - smoothstep(-0.02, 0.18, driftingCloud.x)) * smoothstep(0.32, 0.85, tBeer);
       float tLit = clamp(tBeer * 0.50 + driftingCloud.y * 0.48 + tRim * 0.20, 0.0, 1.0);
 
@@ -770,25 +647,187 @@ vec3 applyCloudLayers(
         ? ditherMix(uCloudShad, uCloudLit, tLit / 0.58, thresh, 4.0)
         : ditherMix(uCloudLit, uCloudHi, (tLit - 0.58) / 0.42, thresh, 3.0);
       driftingCol = mix(driftingCol, uCloudHi, tRim * 0.45);
-      col = mix(col, driftingCol, cloudEdge * 0.62 * opacityScale);
+      col = mix(col, driftingCol, cloudEdge * 0.62);
     }
   }
-
   return col;
 }
 
-// Cinematic outer-world water-drop reveal intro (replaces slanted rain)
-vec3 applyWorldEntrance(
-  vec3 col,
-  vec2 uv,
-  float horizonY,
-  float aspect,
-  float thresh
-) {
+void main() {
+  vec2 skyPx = floor(gl_FragCoord.xy);
+  vec2 skyUv = (skyPx + 0.5) / uSkyRes;
+  vec2 uv = vec2(skyUv.x, ${SKY_Y_MIN.toFixed(4)} + skyUv.y * ${SKY_Y_SPAN.toFixed(4)});
+  vec2 worldPx = floor(uv * uResolution);
+  float aspect = uResolution.x / max(1.0, uResolution.y);
+  float thresh = bayer4(worldPx);
+  float t = uReducedMotion > 0.5 ? 0.0 : uTime;
+
+  vec2 par = (uReducedMotion > 0.5) ? vec2(0.0) : (uMouse - 0.5) * vec2(0.018, 0.011);
+  float horizonY = 0.365 + par.y * 0.22;
+  vec2 celOff = par * 0.22;
+  vec2 activeCelPos = mix(uMoonPos, uSunPos, uDayProgress) - celOff;
+
+  float skyH = clamp((uv.y - horizonY) / max(0.01, 1.0 - horizonY), 0.0, 1.0);
+  vec3 col = evalSkyGradient(uv, horizonY, thresh);
+
+  float skyGrain = (texture(uNoiseTex, worldPx * 0.00390625).a - 0.5) * 0.012;
+  col += skyGrain * mix(vec3(0.35), uCloudLit, 0.28);
+
+  float nightVis = smoothstep(0.55, 0.05, uDayProgress);
+  if (nightVis > 0.01 && skyH > 0.32) {
+    vec2 starGrid = floor((uv + par * 0.08) * uResolution);
+    float h = hash12(starGrid);
+    float fadeY = smoothstep(0.32, 0.72, skyH);
+    if (h > 0.9974) {
+      float tw = 0.5 + 0.5 * sin(t * (1.5 + fract(h * 73.0) * 2.5) + h * 110.0);
+      col = mix(col, uMoonCol, clamp(tw * nightVis * fadeY * 0.92, 0.18, 0.92));
+    } else {
+      float hL = hash12(starGrid + vec2(-1.0, 0.0));
+      float hR = hash12(starGrid + vec2( 1.0, 0.0));
+      float hD = hash12(starGrid + vec2( 0.0,-1.0));
+      float hU = hash12(starGrid + vec2( 0.0, 1.0));
+      float hMax = max(max(hL, hR), max(hD, hU));
+      if (hMax > 0.99945) {
+        float tw = 0.45 + 0.55 * sin(t * 2.1 + hMax * 95.0);
+        col = mix(col, uMoonCol, clamp(tw * nightVis * fadeY * 0.52, 0.1, 0.55));
+      }
+    }
+  }
+
+  if (nightVis > 0.01 && skyH > 0.22) {
+    col = applyShootingStars(col, worldPx, nightVis, t, thresh);
+  }
+  col = applyCelestials(col, uv, celOff, horizonY, aspect, t, thresh);
+  col = applyBirdFlocks(col, uv + par * 0.09, t, thresh);
+  col = applyCloudLayers(col, uv, par, activeCelPos, thresh);
+
+  fragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+}
+`;
+
+// PASS 2: Fast Scene Composite (Cached Sky Sample + Reflected Sea + Fish + Optimized Grass + Intro)
+const SCENE_FRAG_SRC = `#version 300 es
+precision highp float;
+
+out vec4 fragColor;
+
+uniform sampler2D uNoiseTex;
+uniform sampler2D uSkyTex;
+uniform float uTime;
+uniform vec2 uResolution;
+uniform vec2 uMouse;
+uniform float uMouseActive;
+uniform float uDayProgress;
+uniform float uWindGust;
+uniform float uMicroRipple;
+uniform float uReducedMotion;
+uniform float uIntroProgress;
+uniform vec3 uIntroDrop;
+uniform vec4 uWavePhases;
+uniform float uGrassBend[3];
+uniform vec2 uMoonPos;
+uniform vec2 uSunPos;
+
+uniform vec3 uSkyTop;
+uniform vec3 uSkyMid;
+uniform vec3 uSkyLow;
+uniform vec3 uSeaTop;
+uniform vec3 uSeaMid;
+uniform vec3 uSeaDeep;
+uniform vec3 uSeaGlint;
+uniform vec3 uGrassBack;
+uniform vec3 uGrassMid;
+uniform vec3 uGrassFront;
+uniform vec3 uGrassTip;
+
+uniform vec4 uSplashes[3];
+uniform vec4 uDrops[8];
+
+${COMMON_GLSL}
+
+float lutNoise(vec2 p) {
+  return texture(uNoiseTex, p * 0.0625).r;
+}
+
+float lutFbm3(vec2 p) {
+  return texture(uNoiseTex, p * 0.0625).b;
+}
+
+vec3 sampleSky(vec2 uv) {
+  float v = clamp((uv.y - ${SKY_Y_MIN.toFixed(4)}) / ${SKY_Y_SPAN.toFixed(4)}, 0.001, 0.999);
+  return texture(uSkyTex, vec2(clamp(uv.x, 0.001, 0.999), v)).rgb;
+}
+
+float fishSilhouette(vec2 p, float tailSwing, float size) {
+  float aa = 0.50 / max(1.0, size);
+  float bodyX = (p.x - 0.02) / 0.82;
+  float bodyH = 0.28 * sqrt(max(0.0, 1.0 - bodyX * bodyX));
+  bodyH *= mix(0.76, 1.0, smoothstep(-0.78, 0.70, p.x));
+  float bodyD = max(abs(p.y) - bodyH, max(-0.80 - p.x, p.x - 0.84));
+  float body = 1.0 - smoothstep(0.0, aa, bodyD);
+
+  vec2 tailP = p;
+  tailP.y -= (p.x + 0.64) * tailSwing;
+  float tailWidth = 0.055 + max(0.0, -p.x - 0.62) * 0.48;
+  float tailD = max(abs(tailP.y) - tailWidth, max(-1.30 - p.x, p.x + 0.60));
+  float tail = 1.0 - smoothstep(0.0, aa, tailD);
+  float notchWidth = max(0.0, -p.x - 1.0) * 0.52;
+  float notchZone = 1.0 - smoothstep(-1.18, -0.98, p.x);
+  float notch = (1.0 - smoothstep(notchWidth, notchWidth + aa, abs(tailP.y))) * notchZone;
+  tail *= 1.0 - notch;
+
+  float dorsalPeak = 0.13 + 0.34 * max(0.0, 1.0 - abs((p.x + 0.06) / 0.32));
+  float dorsalD = max(max(-0.38 - p.x, p.x - 0.26), max(0.12 - p.y, p.y - dorsalPeak));
+  float dorsal = 1.0 - smoothstep(0.0, aa, dorsalD);
+  float ventralDepth = -0.12 - 0.30 * max(0.0, 1.0 - abs((p.x - 0.06) / 0.28));
+  float ventralD = max(max(-0.22 - p.x, p.x - 0.34), max(ventralDepth - p.y, p.y + 0.12));
+  float ventral = 1.0 - smoothstep(0.0, aa, ventralD);
+
+  return max(max(body, tail), max(dorsal, ventral));
+}
+
+vec3 applyFishSchool(vec3 col, vec2 uv, float horizonY, float t, float thresh) {
+  float schoolX = mod(0.24 + t * 0.010 + 0.18, 1.36) - 0.18;
+  float schoolY = horizonY - 0.105 + sin(t * 0.25) * 0.008;
+  vec2 schoolCenter = vec2(schoolX, schoolY) * uResolution;
+  vec2 schoolDelta = uv * uResolution - schoolCenter;
+  if (abs(schoolDelta.x) > 105.0 || abs(schoolDelta.y) > 48.0) return col;
+
+  float coverage = 0.0;
+  for (int i = 0; i < 7; i++) {
+    float fi = float(i);
+    float seed = hash11(fi * 23.17 + 8.4);
+    vec2 offset = vec2(
+      6.0 - fi * 10.5 + sin(fi * 2.2) * 3.0,
+      sin(fi * 1.85 + 0.4) * 11.0 + (seed - 0.5) * 4.0
+    );
+    offset += vec2(
+      sin(t * 0.48 + fi * 0.72) * 1.2,
+      sin(t * 0.82 + fi * 0.65) * 1.8
+    );
+
+    float size = 4.2 + seed * 1.6;
+    vec2 center = floor(schoolCenter + offset) + 0.5;
+    vec2 localPx = uv * uResolution - center;
+    if (abs(localPx.x) > size * 1.55 || abs(localPx.y) > size * 0.85) continue;
+
+    vec2 q = localPx / size;
+    q.y -= q.x * sin(t * 0.55 + fi * 0.8) * 0.055;
+    float tailSwing = sin(t * (5.2 + seed * 0.90) - fi * 0.42) * 0.24;
+    float fish = fishSilhouette(q, tailSwing, size);
+    coverage = max(coverage, fish * (0.76 + seed * 0.12));
+  }
+
+  coverage *= 0.90 + 0.10 * step(thresh, coverage);
+  float waterClarity = mix(0.46, 0.52, uDayProgress);
+  vec3 fishCol = mix(uSeaDeep, uSeaMid, 0.22 + uDayProgress * 0.10);
+  return mix(col, fishCol, clamp(coverage * waterClarity, 0.0, 0.56));
+}
+
+vec3 applyWorldEntrance(vec3 col, vec2 uv, float horizonY, float aspect, float thresh) {
   float p = clamp(uIntroProgress, 0.0, 1.0);
   if (p >= 0.999 && uIntroDrop.z <= 0.001) return col;
 
-  // Phase 0.00..0.24: Gentle horizon emergence from deep sea below and twilight sky above
   float baseEmerge = smoothstep(0.0, 0.24, p);
   vec3 dormantSky = mix(uSkyTop * 0.35, mix(uSkyMid, uSkyLow, exp(-max(0.0, uv.y - horizonY) * 5.0)), 0.35 + 0.45 * baseEmerge);
   vec3 dormantSea = mix(uSeaDeep * 0.42, mix(uSeaDeep, uSeaMid, 0.55), 0.30 + 0.50 * baseEmerge);
@@ -798,7 +837,6 @@ vec3 applyWorldEntrance(
   dormant = mix(dormant, uSkyLow, horGlow);
 
   if (p >= 0.24) {
-    // Phase 0.24..1.00: Organic expanding liquid reveal wave from impact point (0.48, 0.27)
     float q = clamp((p - 0.24) / 0.76, 0.0, 1.0);
     float qEased = 1.0 - pow(max(0.0, 1.0 - q), 2.35);
     vec2 origin = vec2(0.48, 0.27);
@@ -808,7 +846,7 @@ vec3 applyWorldEntrance(
     float angle = (abs(diff.x) + abs(diff.y) > 0.0001) ? atan(diff.y, diff.x) : 0.0;
     float organic = sin(angle * 5.0 + q * 3.5) * 0.018
                   + sin(angle * 11.0 - q * 6.0) * 0.009
-                  + (valueNoise(uv * 16.0) - 0.5) * 0.042
+                  + (lutNoise(uv * 16.0) - 0.5) * 0.042
                   + (thresh - 0.5) * 0.024;
     float waveFront = 0.035 + qEased * maxDist;
     float edgeDist = dist + organic;
@@ -817,16 +855,19 @@ vec3 applyWorldEntrance(
 
     col = mix(dormant, col, reveal);
 
-    // Crisp Bayer-dithered liquid ripple crest & trailing inner wave
-    float crestBand = exp(-pow((edgeDist - waveFront) * 34.0, 2.0)) * (1.0 - smoothstep(0.68, 1.0, q));
-    if (crestBand > thresh * 0.72) {
-      col = mix(col, uSeaGlint, 0.56);
+    // Crisp liquid ripple crest + subtle trailing shimmer ring
+    float crestDelta = edgeDist - waveFront;
+    float crestBand = exp(-(crestDelta * crestDelta) * 1156.0) * (1.0 - smoothstep(0.68, 1.0, q));
+    float trailDelta = edgeDist - (waveFront - 0.075);
+    float trailBand = exp(-(trailDelta * trailDelta) * 1400.0) * (1.0 - smoothstep(0.55, 0.92, q)) * 0.42;
+    float waveGlow = max(crestBand, trailBand);
+    if (waveGlow > thresh * 0.70) {
+      col = mix(col, uSeaGlint, clamp(waveGlow * 0.58, 0.16, 0.60));
     }
   } else {
     col = dormant;
   }
 
-  // Luminous falling pixel water drop with delicate tapering tail
   if (uIntroDrop.z > 0.01) {
     vec2 dPx = (uv - uIntroDrop.xy) * uResolution;
     float headDist = length(vec2(dPx.x / 2.2, dPx.y / 2.6));
@@ -834,7 +875,7 @@ vec3 applyWorldEntrance(
     float tailMask = 0.0;
     if (dPx.y > 0.0 && dPx.y < 18.0) {
       float tTail = dPx.y / 18.0;
-      float tailHalfW = mix(1.75, 0.22, pow(max(0.0, tTail), 0.72));
+      float tailHalfW = mix(1.75, 0.22, sqrt(tTail) * mix(1.0, tTail, 0.44));
       if (abs(dPx.x) <= tailHalfW) {
         tailMask = (1.0 - tTail) * 0.85;
       }
@@ -849,7 +890,6 @@ vec3 applyWorldEntrance(
       col = mix(col, dropCol, clamp(dropVis, 0.0, 1.0));
     }
   }
-
   return col;
 }
 
@@ -860,89 +900,37 @@ void main() {
   float thresh = bayer4(px);
   float t = uReducedMotion > 0.5 ? 0.0 : uTime;
 
-  // Subtle smoothed mouse parallax
   vec2 par = (uReducedMotion > 0.5) ? vec2(0.0) : (uMouse - 0.5) * vec2(0.018, 0.011);
-
-  // Horizon sits at ~36.5% from bottom
   float horizonY = 0.365 + par.y * 0.22;
   vec2 celOff = par * 0.22;
   vec2 activeCelPos = mix(uMoonPos, uSunPos, uDayProgress) - celOff;
 
-  vec3 col = uSkyTop;
+  vec3 col;
 
-  // =========================================================================
-  // LAYER 1 & 2 — BAYER TWILIGHT SKY, STARS, MOON/SUN & VOLUMETRIC CLOUDS
-  // =========================================================================
   if (uv.y >= horizonY) {
-    float skyH = clamp((uv.y - horizonY) / max(0.01, 1.0 - horizonY), 0.0, 1.0);
-    col = evalSkyGradient(uv, horizonY, thresh);
-
-    float skyGrain = (hash12(px + vec2(17.0, 41.0)) - 0.5) * 0.012;
-    col += skyGrain * mix(vec3(0.35), uCloudLit, 0.28);
-
-    // Sparse crisp 1px stars + delicate 3x3 '+' cross sparkles in open night sky
-    float nightVis = smoothstep(0.55, 0.05, uDayProgress);
-    if (nightVis > 0.01 && skyH > 0.32) {
-      vec2 starGrid = floor((uv + par * 0.08) * uResolution);
-      float h = hash12(starGrid);
-      float fadeY = smoothstep(0.32, 0.72, skyH);
-      if (h > 0.9974) {
-        float tw = 0.5 + 0.5 * sin(t * (1.5 + fract(h * 73.0) * 2.5) + h * 110.0);
-        col = mix(col, uMoonCol, clamp(tw * nightVis * fadeY * 0.92, 0.18, 0.92));
-      } else {
-        float hL = hash12(starGrid + vec2(-1.0, 0.0));
-        float hR = hash12(starGrid + vec2( 1.0, 0.0));
-        float hD = hash12(starGrid + vec2( 0.0,-1.0));
-        float hU = hash12(starGrid + vec2( 0.0, 1.0));
-        float hMax = max(max(hL, hR), max(hD, hU));
-        if (hMax > 0.99945) {
-          float tw = 0.45 + 0.55 * sin(t * 2.1 + hMax * 95.0);
-          col = mix(col, uMoonCol, clamp(tw * nightVis * fadeY * 0.52, 0.1, 0.55));
-        }
-      }
-    }
-
-    if (nightVis > 0.01 && skyH > 0.22) {
-      col = applyShootingStars(col, px, nightVis, t, thresh);
-    }
-    col = applyCelestials(col, uv, celOff, horizonY, aspect, t, thresh, false);
-    col = applyBirdFlocks(col, uv + par * 0.09, t, thresh);
-    col = applyCloudLayers(col, uv, par, activeCelPos, thresh, 1.0);
+    // O(1) cached sky lookup (twilight, stars, shooting stars, moon/sun, birds, clouds)
+    col = sampleSky(uv);
   } else {
-    // =======================================================================
-    // LAYER 3 — REALISTIC PIXEL-ART WATER (SKY & CLOUD REFLECTION + FRESNEL)
-    // =======================================================================
     float depth = clamp((horizonY - uv.y) / max(0.01, horizonY), 0.0, 1.0);
     vec2 seaUv = uv + par * 0.40;
     float rowY = px.y;
 
-    // Base deep slate-indigo water body (Bayer-dithered smoothly)
-    vec3 waterBody;
-    if (depth < 0.42) {
-      waterBody = ditherMix(uSeaTop, uSeaMid, depth / 0.42, thresh, 5.0);
-    } else {
-      waterBody = ditherMix(uSeaMid, uSeaDeep, (depth - 0.42) / 0.58, thresh, 5.0);
-    }
+    vec3 waterBody = depth < 0.42
+      ? ditherMix(uSeaTop, uSeaMid, depth / 0.42, thresh, 5.0)
+      : ditherMix(uSeaMid, uSeaDeep, (depth - 0.42) / 0.58, thresh, 5.0);
 
-    // Dispersive 4-octave perspective wave slopes driven by uWavePhases
     float perspY = 1.0 / (0.048 + depth);
     float nearMask = smoothstep(0.0, 0.11, depth);
     float chopBoost = 1.0 + uWindGust * 0.35 + uMicroRipple * 0.45;
 
-    float ph0 = seaUv.x * 8.5 + perspY * 1.45 - uWavePhases.x;
-    float ph1 = -seaUv.x * 16.0 + perspY * 2.95 - uWavePhases.y;
-    float ph2 = seaUv.x * 28.0 + perspY * 5.60 - uWavePhases.z;
-    float ph3 = -seaUv.x * 46.0 + perspY * 10.20 - uWavePhases.w;
-
-    float c0 = cos(ph0);
-    float c1 = cos(ph1);
-    float c2 = cos(ph2);
-    float c3 = cos(ph3);
+    float c0 = cos(seaUv.x * 8.5 + perspY * 1.45 - uWavePhases.x);
+    float c1 = cos(-seaUv.x * 16.0 + perspY * 2.95 - uWavePhases.y);
+    float c2 = cos(seaUv.x * 28.0 + perspY * 5.60 - uWavePhases.z);
+    float c3 = cos(-seaUv.x * 46.0 + perspY * 10.20 - uWavePhases.w);
 
     float dWaveX = (c0 * 0.24 - c1 * 0.28 + c2 * 0.24 * chopBoost - c3 * 0.16 * chopBoost) * (0.35 + 0.65 * nearMask);
     float dWaveY = (c0 * 0.34 + c1 * 0.36 + c2 * 0.28 * chopBoost + c3 * 0.18 * chopBoost) * (0.28 + 0.72 * nearMask);
 
-    // Analytical radial height gradients from active splashes
     float splashRingVis = 0.0;
     for (int i = 0; i < 3; i++) {
       vec4 sp = uSplashes[i];
@@ -956,8 +944,8 @@ void main() {
         float decay = max(0.0, 1.0 - age / 1.85) * sp.w;
         float d1 = dist - rad;
         float d2 = dist - rad * 0.58;
-        float g1 = -d1 * exp(-(d1 * d1) / 0.00018) * 120.0;
-        float g2 = -d2 * exp(-(d2 * d2) / 0.00010) * 90.0 * 0.65;
+        float g1 = -d1 * exp(-(d1 * d1) * 5555.5) * 120.0;
+        float g2 = -d2 * exp(-(d2 * d2) * 10000.0) * 58.5;
         float radialSlope = (g1 + g2) * decay;
         dWaveX += dir.x * radialSlope * 0.42;
         dWaveY += dir.y * radialSlope * 0.72;
@@ -968,23 +956,18 @@ void main() {
       }
     }
 
-    // Mirror-sample sky gradient, moon/sun glow column & volumetric clouds
+    // 1-tap mirror reflection directly from cached uSkyTex
     vec2 reflUv = vec2(
       seaUv.x + dWaveX * 0.032,
-      horizonY + (horizonY - uv.y) * 1.12 + dWaveY * 0.025
+      clamp(horizonY + (horizonY - uv.y) * 1.12 + dWaveY * 0.025, horizonY + 0.001, 0.999)
     );
-    reflUv.y = clamp(reflUv.y, horizonY + 0.001, 0.999);
+    vec3 reflCol = sampleSky(reflUv);
 
-    vec3 reflCol = evalSkyGradient(reflUv, horizonY, thresh);
-    reflCol = applyCelestials(reflCol, reflUv, celOff, horizonY, aspect, t, thresh, true);
-    reflCol = applyCloudLayers(reflCol, reflUv, par, activeCelPos, thresh, 0.92);
-
-    // Schlick Fresnel reflection blend
-    float fresnel = 0.06 + 0.84 * pow(max(0.0, 1.0 - clamp(depth * 1.35, 0.0, 1.0)), 3.6);
-    fresnel = clamp(fresnel + dWaveY * 0.045 * (1.0 - depth * 0.45), 0.04, 0.94);
+    float fresnelBase = max(0.0, 1.0 - clamp(depth * 1.35, 0.0, 1.0));
+    float f2 = fresnelBase * fresnelBase;
+    float fresnel = clamp(0.06 + 0.84 * (f2 * f2) + dWaveY * 0.045 * (1.0 - depth * 0.45), 0.04, 0.94);
     col = mix(waterBody, reflCol, fresnel);
 
-    // Subtle horizon atmospheric haze + crisp twilight horizon hairline
     float marineHaze = exp(-depth * 9.0) * 0.12;
     col = mix(col, mix(uSkyLow, uSeaTop, 0.36), marineHaze);
 
@@ -998,11 +981,9 @@ void main() {
       }
     }
 
-    // Underwater school sits within the water body, beneath surface glints
-    // and the later foreground meadow layer.
     col = applyFishSchool(col, uv, horizonY, t, thresh);
 
-    // Slope-aligned horizontal specular moonlight/sunlight glints
+    // Slope-aligned moonlight/sunlight specular glints (LUT noise)
     float activeRefX = mix(mix(0.45, activeCelPos.x, 0.42), activeCelPos.x, uDayProgress);
     float coneHalfW = 0.046 + depth * 0.095;
     float distFromCenter = abs((uv.x + dWaveX * 0.015) - activeRefX);
@@ -1013,7 +994,7 @@ void main() {
     float rowActive = step(0.56 - uMicroRipple * 0.16 - uWindGust * 0.12, rowHash);
     float dashFreq = mix(64.0, 28.0, depth);
     float dashShift = t * (0.48 + rowHash * 0.55 + uWindGust * 1.15) * (rowHash > 0.5 ? 1.0 : -1.0);
-    float dashVal = valueNoise(vec2(seaUv.x * dashFreq + dashShift, rowY * 0.92));
+    float dashVal = lutNoise(vec2(seaUv.x * dashFreq + dashShift, rowY * 0.92));
     float shimmer = envelope * rowActive * slopeAlign * smoothstep(0.52 - envelope * 0.14, 0.78, dashVal);
     shimmer *= (1.0 - depth * 0.35) * (1.0 + uWindGust * 0.30 + uMicroRipple * 0.55);
 
@@ -1023,21 +1004,17 @@ void main() {
       col = mix(col, gCol, clamp(0.44 + bright * 0.48, 0.0, 0.92));
     }
 
-    // Scattered micro ambient glints on aligned wave crests near horizon
-    float ambGlint = valueNoise(vec2(seaUv.x * 46.0 - t * 0.35, rowY * 0.9));
+    float ambGlint = lutNoise(vec2(seaUv.x * 46.0 - t * 0.35, rowY * 0.9));
     if (ambGlint > 0.85 && slopeAlign > 0.52 && depth < 0.58 && rowHash > 0.60) {
       col = mix(col, uSeaGlint, 0.28 * (1.0 - depth));
     }
 
-    // Pixel ripple crest glints from active splashes
     if (splashRingVis > thresh * 0.60) {
       col = mix(col, uSeaGlint, clamp(splashRingVis * 0.85, 0.30, 0.88));
     }
   }
 
-  // =========================================================================
-  // 8 GRAVITY WATER DROPLETS (Impact arcs from sea clicks & intro drop)
-  // =========================================================================
+  // 8 gravity water droplets
   for (int i = 0; i < 8; i++) {
     vec4 dr = uDrops[i];
     if (dr.z <= 0.01) continue;
@@ -1048,17 +1025,14 @@ void main() {
     }
   }
 
-  // =========================================================================
-  // LAYER 4 — U-SHAPED FOREGROUND MEADOW OF WIND-DRIVEN ARCHING GRASS
-  // =========================================================================
+  // LAYER 4 — Optimized 3-tier arching wind-driven coastal grass meadow
   if (uv.y < 0.37) {
     float edgeDist = abs(uv.x - 0.5) * 2.0;
 
-    // Rich dark vegetated shoreline bank right along bottom edge
-    float bankH = (0.048 + 0.068 * pow(max(0.0, edgeDist), 1.4))
+    float bankH = (0.048 + 0.068 * (edgeDist * sqrt(max(0.0, edgeDist))))
                 * (0.86 + 0.24 * sin(uv.x * 16.0) + 0.12 * sin(uv.x * 39.0));
     if (uv.y < bankH) {
-      float soilGrain = fbm(vec2(uv.x * 92.0, uv.y * 58.0));
+      float soilGrain = lutFbm3(vec2(uv.x * 92.0, uv.y * 58.0));
       float bankTone = clamp(uv.y / max(0.001, bankH) * 0.66 + soilGrain * 0.34, 0.0, 1.0);
       col = ditherMix(uGrassFront, uGrassMid, bankTone, thresh, 5.0);
       if (soilGrain > 0.79 && uv.y > bankH * 0.45 && thresh > 0.42) {
@@ -1066,15 +1040,27 @@ void main() {
       }
     }
 
-    // 3 overlapping lush tiers: 0 = tall backlit reeds, 1 = dense mid meadow, 2 = bold foreground fronds
+    float mouseDy = max(0.0, uMouse.y - 0.24);
+    float mouseProxY = exp(-(mouseDy * mouseDy) * 15.432) * 28.0 * uMouseActive;
+    bool mouseActive = (uMouseActive > 0.01 && uReducedMotion < 0.5 && mouseProxY > 0.25);
+
     for (int layer = 0; layer < 3; layer++) {
+      float layerMaxY = (layer == 0) ? 0.365 : (layer == 1) ? 0.315 : 0.275;
+      if (uv.y > layerMaxY) continue;
+
       float lf = float(layer);
       float layerParallax = 0.65 + lf * 0.175;
+      float parShiftPx = par.x * uResolution.x * layerParallax;
       float layerBend = (layer == 0) ? uGrassBend[0] : (layer == 1) ? uGrassBend[1] : uGrassBend[2];
-      float gxPx = px.x + par.x * uResolution.x * layerParallax;
+      float springSway = layerBend * (26.0 + lf * 6.0);
+      float gxPx = px.x + parShiftPx;
+      float mousePxX = uMouse.x * uResolution.x + parShiftPx;
 
       float spacing = (layer == 0) ? 3.2 : (layer == 1) ? 3.8 : 4.6;
       float baseCell = floor(gxPx / spacing);
+      float maxFrac = (layer == 0) ? 0.265 : (layer == 1) ? 0.215 : 0.175;
+      float baseW = (layer == 0) ? 1.45 : (layer == 1) ? 1.90 : 2.55;
+      int span = (layer == 0) ? 5 : (layer == 1) ? 4 : 3;
 
       bool hitBlade = false;
       bool hitRim = false;
@@ -1083,64 +1069,60 @@ void main() {
       float bestSeed = 0.0;
       float bestLightCatch = 0.5;
 
-      for (int dc = -6; dc <= 6; dc++) {
+      for (int dc = -5; dc <= 5; dc++) {
+        if (dc < -span || dc > span) continue;
         float cellId = baseCell + float(dc);
         float seed  = hash11(cellId * 1.17 + lf * 97.3);
         float seed2 = hash11(cellId * 2.71 + lf * 53.7);
-        float seed3 = hash11(cellId * 4.13 + lf * 31.1);
         float cellCenter = (cellId + 0.12 + seed2 * 0.76) * spacing;
 
-        float rootU = clamp((cellCenter - par.x * uResolution.x * layerParallax) / max(1.0, uResolution.x), 0.0, 1.0);
+        float rootU = clamp((cellCenter - parShiftPx) / max(1.0, uResolution.x), 0.0, 1.0);
         float rootEdge = abs(rootU - 0.5) * 2.0;
-        float rootBowl = 0.44 + 0.56 * pow(max(0.0, rootEdge), 1.42);
+        float rootBowl = 0.44 + 0.56 * (rootEdge * sqrt(max(0.0, rootEdge)));
         float clump = 0.80 + 0.24 * sin(cellId * 0.27 + lf * 2.1) + 0.14 * sin(cellId * 0.71 - lf * 1.3);
 
-        float maxFrac = (layer == 0) ? 0.265 : (layer == 1) ? 0.215 : 0.175;
         float bladeH = uResolution.y * (0.085 + seed * maxFrac) * rootBowl * clump;
-
         float tY = px.y / max(1.0, bladeH);
         if (tY < 0.0 || tY > 1.0) continue;
 
+        float seed3 = hash11(cellId * 4.13 + lf * 31.1);
         float sideBias = (rootU < 0.5) ? 0.22 : -0.22;
         float dirSign = (seed3 + sideBias > 0.5) ? 1.0 : -1.0;
-        float archStrength = (11.0 + seed2 * 22.0) * (0.68 + 0.42 * rootBowl);
-        float baseArch = dirSign * archStrength;
+        float baseArch = dirSign * (11.0 + seed2 * 22.0) * (0.68 + 0.42 * rootBowl);
 
-        // Coherent 2D travelling wind field + per-tier spring uGrassBend + tab gust
-        float gustFront = pow(max(0.0, 0.5 + 0.5 * sin(rootU * 5.2 - t * 0.95)), 3.0);
+        float gSin = max(0.0, 0.5 + 0.5 * sin(rootU * 5.2 - t * 0.95));
+        float gustFront = gSin * gSin * gSin;
         float rollingWave = sin(rootU * 11.5 - t * 2.25 + lf * 0.45 + seed * 0.32) * (4.4 + seed * 3.2);
         float crossRipple = sin(rootU * 19.0 - t * 3.6 + cellId * 0.11) * 1.85;
         float tipFlutter = sin(t * (4.2 + seed * 1.8) + cellId * 0.83) * 1.2;
-        float springSway = layerBend * (26.0 + lf * 6.0);
         float interactiveGust = uWindGust * (7.5 + 11.5 * sin(rootU * 8.2 - t * 5.9));
         float windSway = (2.2 + gustFront * 8.5 + rollingWave + crossRipple + springSway + interactiveGust)
                        * (0.76 + rootBowl * 0.30);
 
-        // Smooth cursor repulsion physics
         float cursorBend = 0.0;
-        if (uMouseActive > 0.01 && uReducedMotion < 0.5) {
-          float mousePxX = uMouse.x * uResolution.x + par.x * uResolution.x * layerParallax;
-          float mouseY = uMouse.y;
+        if (mouseActive) {
           float dx = cellCenter - mousePxX;
-          float dy = max(0.0, mouseY - 0.24);
-          float proxY = exp(-(dy * dy) / (2.0 * 0.18 * 0.18));
-          float proxX = exp(-(dx * dx) / (2.0 * 44.0 * 44.0));
-          float pushDir = dx >= 0.0 ? 1.0 : -1.0;
-          cursorBend = pushDir * proxX * proxY * (1.0 - exp(-abs(dx) * 0.12)) * 28.0 * uMouseActive;
+          float adx = abs(dx);
+          if (adx < 120.0) {
+            float proxX = exp(-(dx * dx) * 0.0002583);
+            cursorBend = (dx >= 0.0 ? 1.0 : -1.0) * proxX * mouseProxY * (1.0 - exp(-adx * 0.12));
+          }
         }
 
+        // Fast algebraic curve powers (zero pow() inside inner loop)
+        float rtY = sqrt(tY);
+        float tY2 = tY * tY;
+        float tY15 = tY * rtY;
         float totalLean = baseArch + windSway + cursorBend;
-        float bladeCurve = baseArch * pow(max(0.0, tY), 1.72)
-                         + windSway * pow(max(0.0, tY), 1.30)
-                         + tipFlutter * (tY * tY)
-                         + cursorBend * pow(max(0.0, tY), 1.42);
-        bladeCurve += sin(tY * 3.4 + seed * 6.2831) * 1.25 * tY;
-        float bladeX = cellCenter + bladeCurve;
+        float bladeCurve = baseArch * mix(tY15, tY2, 0.44)
+                         + windSway * mix(tY, tY15, 0.60)
+                         + tipFlutter * tY2
+                         + cursorBend * tY15
+                         + sin(tY * 3.4 + seed * 6.2831) * 1.25 * tY;
 
-        float baseW = (layer == 0) ? 1.45 : (layer == 1) ? 1.90 : 2.55;
-        float halfW = mix(baseW, 0.38, pow(max(0.0, tY), 0.72));
+        float dxBlade = gxPx - (cellCenter + bladeCurve);
+        float halfW = mix(baseW, 0.38, mix(rtY, tY, 0.44));
 
-        float dxBlade = gxPx - bladeX;
         if (abs(dxBlade) <= halfW) {
           hitBlade = true;
           bestTY = tY;
@@ -1151,19 +1133,16 @@ void main() {
           hitRim = (dxBlade * litSide > halfW - 1.15) && (tY > 0.28);
           hitSeedHead = (layer == 0 && tY > 0.80 && seed2 > 0.56);
           float towardLight = clamp((totalLean * toLight) / 26.0, -0.35, 1.0);
-          float sunProx = exp(-pow((rootU - activeCelPos.x) * 1.85, 2.0));
+          float sunDx = (rootU - activeCelPos.x) * 1.85;
+          float sunProx = exp(-(sunDx * sunDx));
           bestLightCatch = clamp(0.42 + towardLight * 0.42 + sunProx * 0.22, 0.18, 1.0);
         }
       }
 
       if (hitBlade) {
         vec3 gCol = (layer == 0) ? uGrassBack : (layer == 1) ? uGrassMid : uGrassFront;
-
-        // Root ambient occlusion near tY = 0 keeps all 3 meadow tiers grounded
         float rootAO = smoothstep(0.0, 0.38, bestTY);
         gCol = mix(uGrassFront * 0.65, gCol, 0.32 + 0.68 * rootAO);
-
-        // Warm backlit subsurface translucency & curved-tip highlights
         float tipCurveGlow = smoothstep(0.26, 0.97, bestTY) * bestLightCatch;
 
         if (layer == 0) {
@@ -1196,6 +1175,10 @@ void main() {
 }
 `;
 
+export interface LandscapeOptions {
+  onIntroImpact?: () => void;
+}
+
 export interface LandscapeController {
   setTheme: (isLight: boolean, instant?: boolean) => void;
   setPalette: (id: PaletteId, instant?: boolean) => void;
@@ -1213,7 +1196,7 @@ const lerpRGB = (a: RGB, b: RGB, t: number): RGB => [
   lerp(a[2], b[2], t)
 ];
 
-const mixWorldPalette = (a: WorldPalette, b: WorldPalette, t: number): WorldPalette => ({
+const mixWorldPaletteCopy = (a: WorldPalette, b: WorldPalette, t: number): WorldPalette => ({
   skyTop: lerpRGB(a.skyTop, b.skyTop, t),
   skyMid: lerpRGB(a.skyMid, b.skyMid, t),
   skyLow: lerpRGB(a.skyLow, b.skyLow, t),
@@ -1245,10 +1228,94 @@ function compileShader(gl: WebGL2RenderingContext, type: number, src: string): W
   return s;
 }
 
+function linkProgram(gl: WebGL2RenderingContext, vs: WebGLShader, fs: WebGLShader): WebGLProgram | null {
+  const p = gl.createProgram();
+  if (!p) return null;
+  gl.attachShader(p, vs);
+  gl.attachShader(p, fs);
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+    console.error('PixelLandscape link error:', gl.getProgramInfoLog(p));
+    gl.deleteProgram(p);
+    return null;
+  }
+  return p;
+}
+
+/**
+ * Generates a tileable 256x256 RGBA8 noise LUT in <2ms on CPU:
+ *   R = periodic value noise (period 16)
+ *   G = 2-octave FBM (periods 16, 32)
+ *   B = 3-octave FBM (periods 16, 32, 64)
+ *   A = crisp per-pixel hash grain
+ */
+function createNoiseTexture(gl: WebGL2RenderingContext): WebGLTexture | null {
+  const size = 256;
+  const data = new Uint8Array(size * size * 4);
+
+  const hash2 = (ix: number, iy: number, seed: number) => {
+    let n = (ix * 374761393 + iy * 668265263 + seed * 1442695041) | 0;
+    n = (n ^ (n >>> 13)) * 1274126177;
+    n = n ^ (n >>> 16);
+    return (n >>> 0) / 4294967295;
+  };
+
+  const samplePeriodic = (x: number, y: number, period: number, seed: number) => {
+    const fx = (x / size) * period;
+    const fy = (y / size) * period;
+    const ix = Math.floor(fx);
+    const iy = Math.floor(fy);
+    const tx = fx - ix;
+    const ty = fy - iy;
+    const ux = tx * tx * (3 - 2 * tx);
+    const uy = ty * ty * (3 - 2 * ty);
+    const mask = period - 1;
+    const x0 = ix & mask;
+    const x1 = (ix + 1) & mask;
+    const y0 = iy & mask;
+    const y1 = (iy + 1) & mask;
+
+    const a = hash2(x0, y0, seed);
+    const b = hash2(x1, y0, seed);
+    const c = hash2(x0, y1, seed);
+    const d = hash2(x1, y1, seed);
+    return lerp(lerp(a, b, ux), lerp(c, d, ux), uy);
+  };
+
+  let ptr = 0;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const o1 = samplePeriodic(x, y, 16, 11);
+      const o2 = samplePeriodic(x, y, 32, 37);
+      const o3 = samplePeriodic(x, y, 64, 73);
+      const fbm2 = (o1 * 0.6667 + o2 * 0.3333);
+      const fbm3 = (o1 * 0.5714 + o2 * 0.2857 + o3 * 0.1429);
+      const grain = hash2(x, y, 131);
+
+      data[ptr++] = Math.round(o1 * 255);
+      data[ptr++] = Math.round(fbm2 * 255);
+      data[ptr++] = Math.round(fbm3 * 255);
+      data[ptr++] = Math.round(grain * 255);
+    }
+  }
+
+  const tex = gl.createTexture();
+  if (!tex) return null;
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, size, size, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
+  return tex;
+}
+
 export function initPixelLandscape(
   canvas: HTMLCanvasElement,
   initialPalette: PaletteId,
-  initialLight: boolean
+  initialLight: boolean,
+  opts?: LandscapeOptions
 ): LandscapeController | null {
   const gl = canvas.getContext('webgl2', {
     antialias: false,
@@ -1262,79 +1329,126 @@ export function initPixelLandscape(
   if (!gl) return null;
 
   const vs = compileShader(gl, gl.VERTEX_SHADER, VERT_SRC);
-  const fs = compileShader(gl, gl.FRAGMENT_SHADER, FRAG_SRC);
-  if (!vs || !fs) return null;
+  const skyFs = compileShader(gl, gl.FRAGMENT_SHADER, SKY_FRAG_SRC);
+  const sceneFs = compileShader(gl, gl.FRAGMENT_SHADER, SCENE_FRAG_SRC);
+  if (!vs || !skyFs || !sceneFs) return null;
 
-  const prog = gl.createProgram();
-  if (!prog) return null;
-  gl.attachShader(prog, vs);
-  gl.attachShader(prog, fs);
-  gl.linkProgram(prog);
-  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
-    console.error('PixelLandscape link error:', gl.getProgramInfoLog(prog));
-    return null;
-  }
-  gl.useProgram(prog);
+  const skyProg = linkProgram(gl, vs, skyFs);
+  const sceneProg = linkProgram(gl, vs, sceneFs);
+  if (!skyProg || !sceneProg) return null;
+
+  const noiseTex = createNoiseTexture(gl);
+  const skyTex = gl.createTexture();
+  const skyFbo = gl.createFramebuffer();
+  if (!noiseTex || !skyTex || !skyFbo) return null;
+
+  gl.activeTexture(gl.TEXTURE1);
+  gl.bindTexture(gl.TEXTURE_2D, skyTex);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
 
   const vao = gl.createVertexArray();
   gl.bindVertexArray(vao);
 
-  const U = (name: string) => gl.getUniformLocation(prog, name);
-  const loc = {
-    uTime: U('uTime'),
-    uResolution: U('uResolution'),
-    uMouse: U('uMouse'),
-    uMouseActive: U('uMouseActive'),
-    uDayProgress: U('uDayProgress'),
-    uWindGust: U('uWindGust'),
-    uMicroRipple: U('uMicroRipple'),
-    uReducedMotion: U('uReducedMotion'),
-    uIntroProgress: U('uIntroProgress'),
-    uIntroDrop: U('uIntroDrop'),
-    uCloudOffset: U('uCloudOffset'),
-    uWavePhases: U('uWavePhases'),
-    uGrassBend: U('uGrassBend[0]'),
-    uSkyTop: U('uSkyTop'),
-    uSkyMid: U('uSkyMid'),
-    uSkyLow: U('uSkyLow'),
-    uCloudHi: U('uCloudHi'),
-    uCloudLit: U('uCloudLit'),
-    uCloudShad: U('uCloudShad'),
-    uMoonCol: U('uMoonCol'),
-    uSunCol: U('uSunCol'),
-    uSeaTop: U('uSeaTop'),
-    uSeaMid: U('uSeaMid'),
-    uSeaDeep: U('uSeaDeep'),
-    uSeaGlint: U('uSeaGlint'),
-    uGrassBack: U('uGrassBack'),
-    uGrassMid: U('uGrassMid'),
-    uGrassFront: U('uGrassFront'),
-    uGrassTip: U('uGrassTip'),
-    uMoonPos: U('uMoonPos'),
-    uSunPos: U('uSunPos'),
-    uSplashes: U('uSplashes[0]'),
-    uDrops: U('uDrops[0]')
+  const USky = (name: string) => gl.getUniformLocation(skyProg, name);
+  const skyLoc = {
+    uNoiseTex: USky('uNoiseTex'),
+    uTime: USky('uTime'),
+    uResolution: USky('uResolution'),
+    uSkyRes: USky('uSkyRes'),
+    uMouse: USky('uMouse'),
+    uDayProgress: USky('uDayProgress'),
+    uReducedMotion: USky('uReducedMotion'),
+    uCloudOffset: USky('uCloudOffset'),
+    uMoonPos: USky('uMoonPos'),
+    uSunPos: USky('uSunPos'),
+    skyTop: USky('uSkyTop'),
+    skyMid: USky('uSkyMid'),
+    skyLow: USky('uSkyLow'),
+    cloudHi: USky('uCloudHi'),
+    cloudLit: USky('uCloudLit'),
+    cloudShad: USky('uCloudShad'),
+    moon: USky('uMoonCol'),
+    sun: USky('uSunCol')
   };
+
+  const UScene = (name: string) => gl.getUniformLocation(sceneProg, name);
+  const sceneLoc = {
+    uNoiseTex: UScene('uNoiseTex'),
+    uSkyTex: UScene('uSkyTex'),
+    uTime: UScene('uTime'),
+    uResolution: UScene('uResolution'),
+    uMouse: UScene('uMouse'),
+    uMouseActive: UScene('uMouseActive'),
+    uDayProgress: UScene('uDayProgress'),
+    uWindGust: UScene('uWindGust'),
+    uMicroRipple: UScene('uMicroRipple'),
+    uReducedMotion: UScene('uReducedMotion'),
+    uIntroProgress: UScene('uIntroProgress'),
+    uIntroDrop: UScene('uIntroDrop'),
+    uWavePhases: UScene('uWavePhases'),
+    uGrassBend: UScene('uGrassBend[0]'),
+    uMoonPos: UScene('uMoonPos'),
+    uSunPos: UScene('uSunPos'),
+    uSplashes: UScene('uSplashes[0]'),
+    uDrops: UScene('uDrops[0]'),
+    skyTop: UScene('uSkyTop'),
+    skyMid: UScene('uSkyMid'),
+    skyLow: UScene('uSkyLow'),
+    seaTop: UScene('uSeaTop'),
+    seaMid: UScene('uSeaMid'),
+    seaDeep: UScene('uSeaDeep'),
+    seaGlint: UScene('uSeaGlint'),
+    grassBack: UScene('uGrassBack'),
+    grassMid: UScene('uGrassMid'),
+    grassFront: UScene('uGrassFront'),
+    grassTip: UScene('uGrassTip')
+  };
+
+  // Bind static texture unit samplers once
+  gl.useProgram(skyProg);
+  gl.uniform1i(skyLoc.uNoiseTex, 0);
+  gl.useProgram(sceneProg);
+  gl.uniform1i(sceneLoc.uNoiseTex, 0);
+  gl.uniform1i(sceneLoc.uSkyTex, 1);
 
   let reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
   const onMqChange = (e: MediaQueryListEvent) => {
     reducedMotion = e.matches;
+    skyDirty = true;
     if (reducedMotion) renderSingleFrame(performance.now());
   };
   mq.addEventListener?.('change', onMqChange);
 
-  // Crisp painterly virtual pixel resolution
-  let vw = 640;
-  let vh = 360;
+  // Crisp painterly virtual pixel resolution + adaptive quality scaler
+  let vw = 560;
+  let vh = 315;
+  let skyH = 210;
+  let resScale = 1.0;
+  let skyDirty = true;
+
   const resize = () => {
     const cw = Math.max(1, window.innerWidth);
     const ch = Math.max(1, window.innerHeight);
-    vw = Math.max(360, Math.min(720, Math.round(cw / 2.1)));
-    vh = Math.max(210, Math.round(vw * (ch / cw)));
+    const baseW = Math.max(360, Math.min(580, Math.round(cw / 2.5)));
+    vw = Math.max(300, Math.round(baseW * resScale));
+    vh = Math.max(176, Math.round(vw * (ch / cw)));
+    skyH = Math.max(120, Math.ceil(vh * SKY_Y_SPAN) + 2);
+
     canvas.width = vw;
     canvas.height = vh;
-    gl.viewport(0, 0, vw, vh);
+
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, skyTex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, vw, skyH, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, skyFbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, skyTex, 0);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+
+    skyDirty = true;
   };
   resize();
 
@@ -1345,7 +1459,7 @@ export function initPixelLandscape(
   let dayStart = 0;
   const DAY_DURATION = 900;
 
-  // Palette smooth lerp (400ms)
+  // Palette smooth lerp (400ms) with pre-allocated Float32Array buffers (0 per-frame allocs)
   let currentPaletteId: PaletteId = PALETTES[initialPalette] ? initialPalette : 'nile-silt';
   let palFromNight: WorldPalette = PALETTES[currentPaletteId].night;
   let palFromDay: WorldPalette = PALETTES[currentPaletteId].day;
@@ -1355,14 +1469,62 @@ export function initPixelLandscape(
   let palLerp = 1;
   const PAL_DURATION = 400;
 
+  const activePal: Record<PaletteKey, Float32Array> = {
+    skyTop: new Float32Array(3),
+    skyMid: new Float32Array(3),
+    skyLow: new Float32Array(3),
+    cloudHi: new Float32Array(3),
+    cloudLit: new Float32Array(3),
+    cloudShad: new Float32Array(3),
+    moon: new Float32Array(3),
+    sun: new Float32Array(3),
+    seaTop: new Float32Array(3),
+    seaMid: new Float32Array(3),
+    seaDeep: new Float32Array(3),
+    seaGlint: new Float32Array(3),
+    grassBack: new Float32Array(3),
+    grassMid: new Float32Array(3),
+    grassFront: new Float32Array(3),
+    grassTip: new Float32Array(3)
+  };
+
+  let paletteDirtySky = true;
+  let paletteDirtyScene = true;
+
+  const recomputeActivePalette = () => {
+    for (let i = 0; i < PALETTE_KEYS.length; i++) {
+      const k = PALETTE_KEYS[i];
+      const fn = palFromNight[k];
+      const tn = palToNight[k];
+      const fd = palFromDay[k];
+      const td = palToDay[k];
+      const out = activePal[k];
+      for (let c = 0; c < 3; c++) {
+        const nVal = fn[c] + (tn[c] - fn[c]) * palLerp;
+        const dVal = fd[c] + (td[c] - fd[c]) * palLerp;
+        out[c] = nVal + (dVal - nVal) * dayProgress;
+      }
+    }
+    paletteDirtySky = true;
+    paletteDirtyScene = true;
+  };
+  recomputeActivePalette();
+
   // Interactive pointer + gust + ripples + atmospheric phases
   const mouse = { tx: 0.5, ty: 0.5, x: 0.5, y: 0.5, active: 0, targetActive: 0 };
+  let lastSkyMouseX = 0.5;
+  let lastSkyMouseY = 0.5;
+  let lastSkyRenderMs = -9999;
+
   let windGust = 0;
   let microRipple = 0;
   let cloudOffset = 0;
   let simulationTime = 0;
   const wavePhases = new Float32Array(4);
-  const waveLengths = [6.0, 2.7, 1.1, 0.43];
+  const waveOmegas = [6.0, 2.7, 1.1, 0.43].map((len) => {
+    const k = (Math.PI * 2) / len;
+    return Math.sqrt(9.81 * k * Math.tanh(k * 3.2));
+  });
   const grassBendBuf = new Float32Array(3);
   const grassMotion = [0.55, 0.8, 1.1].map((frequency, i) => ({
     angle: 0.035,
@@ -1383,7 +1545,6 @@ export function initPixelLandscape(
     return lerp(scalarHash(i), scalarHash(i + 1), s);
   };
 
-  // Splashes (up to 3)
   interface Splash { x: number; y: number; born: number; strength: number; }
   const splashes: Splash[] = [];
   const pushSplash = (x: number, y: number, strength = 1.0) => {
@@ -1391,7 +1552,6 @@ export function initPixelLandscape(
     if (splashes.length > 3) splashes.shift();
   };
 
-  // 8 gravity droplets
   interface Droplet { x: number; y: number; vx: number; vy: number; alpha: number; }
   const drops: Droplet[] = Array.from({ length: 8 }, () => ({ x: -1, y: -1, vx: 0, vy: 0, alpha: 0 }));
 
@@ -1440,39 +1600,78 @@ export function initPixelLandscape(
   const INTRO_DURATION = 1850;
   let introImpactTriggered = reducedMotion;
 
+  // Adaptive frame-time guard (steps resolution down smoothly if a weak GPU lags)
+  let frameCount = 0;
+  let frameDeltaEma = 16.6;
+  let lastScaleDropMs = startTime;
+
+  if (reducedMotion) {
+    opts?.onIntroImpact?.();
+  }
+
+  const uploadSkyPalette = () => {
+    gl.uniform3fv(skyLoc.skyTop, activePal.skyTop);
+    gl.uniform3fv(skyLoc.skyMid, activePal.skyMid);
+    gl.uniform3fv(skyLoc.skyLow, activePal.skyLow);
+    gl.uniform3fv(skyLoc.cloudHi, activePal.cloudHi);
+    gl.uniform3fv(skyLoc.cloudLit, activePal.cloudLit);
+    gl.uniform3fv(skyLoc.cloudShad, activePal.cloudShad);
+    gl.uniform3fv(skyLoc.moon, activePal.moon);
+    gl.uniform3fv(skyLoc.sun, activePal.sun);
+    paletteDirtySky = false;
+  };
+
+  const uploadScenePalette = () => {
+    gl.uniform3fv(sceneLoc.skyTop, activePal.skyTop);
+    gl.uniform3fv(sceneLoc.skyMid, activePal.skyMid);
+    gl.uniform3fv(sceneLoc.skyLow, activePal.skyLow);
+    gl.uniform3fv(sceneLoc.seaTop, activePal.seaTop);
+    gl.uniform3fv(sceneLoc.seaMid, activePal.seaMid);
+    gl.uniform3fv(sceneLoc.seaDeep, activePal.seaDeep);
+    gl.uniform3fv(sceneLoc.seaGlint, activePal.seaGlint);
+    gl.uniform3fv(sceneLoc.grassBack, activePal.grassBack);
+    gl.uniform3fv(sceneLoc.grassMid, activePal.grassMid);
+    gl.uniform3fv(sceneLoc.grassFront, activePal.grassFront);
+    gl.uniform3fv(sceneLoc.grassTip, activePal.grassTip);
+    paletteDirtyScene = false;
+  };
+
   const renderSingleFrame = (now: number) => {
-    const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) * 0.001));
+    const rawDeltaMs = now - lastTime;
+    const dt = Math.min(0.05, Math.max(0.001, rawDeltaMs * 0.001));
     lastTime = now;
     if (!reducedMotion) simulationTime += dt;
     const elapsed = simulationTime;
 
-    // 1. Day/Night cubic ease-in-out arc (900ms)
+    // 1. Day/Night orbital arc & palette lerp (only recompute activePal when animating)
+    let palChanged = false;
     if (dayProgress !== dayTarget) {
       const p = Math.min(1, (now - dayStart) / DAY_DURATION);
       const eased = p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
       dayProgress = lerp(dayFrom, dayTarget, eased);
       if (p >= 1) dayProgress = dayTarget;
+      palChanged = true;
     }
 
-    // 2. Palette smooth lerp (400ms)
     if (palLerp < 1) {
       const p = Math.min(1, (now - palStart) / PAL_DURATION);
       palLerp = 1 - Math.pow(1 - p, 3);
       if (p >= 1) palLerp = 1;
+      palChanged = true;
     }
 
-    const nightPal = mixWorldPalette(palFromNight, palToNight, palLerp);
-    const dayPal = mixWorldPalette(palFromDay, palToDay, palLerp);
-    const activePal = mixWorldPalette(nightPal, dayPal, dayProgress);
+    if (palChanged) {
+      recomputeActivePalette();
+    }
 
-    // 3. Pointer inertia + wind & micro-ripple decay
+    // 2. Pointer inertia + wind & micro-ripple decay
     mouse.x += (mouse.tx - mouse.x) * Math.min(1, dt * 8.5);
     mouse.y += (mouse.ty - mouse.y) * Math.min(1, dt * 8.5);
     mouse.active += (mouse.targetActive - mouse.active) * Math.min(1, dt * 6.0);
-    windGust = Math.max(0, windGust * Math.pow(0.18, dt));
-    microRipple = Math.max(0, microRipple * Math.pow(0.08, dt));
+    windGust = windGust > 0.001 ? windGust * Math.pow(0.18, dt) : 0;
+    microRipple = microRipple > 0.001 ? microRipple * Math.pow(0.08, dt) : 0;
 
-    // 4. Intro drop + one-shot impact into open sea
+    // 3. Intro drop + frame-synced one-shot impact into open sea
     const introProgress = reducedMotion ? 1.0 : Math.min(1, (now - startTime) / INTRO_DURATION);
     const introDropX = 0.48;
     let introDropY = 0.27;
@@ -1487,15 +1686,14 @@ export function initPixelLandscape(
       pushSplash(0.48, 0.27, 1.45);
       spawnDroplets(0.48, 0.27);
       windGust = Math.max(windGust, 0.95);
+      opts?.onIntroImpact?.();
     }
 
-    // 5. Update atmospheric cloud drift, dispersive wave phases, grass springs & droplets
+    // 4. Update atmospheric cloud drift, dispersive wave phases, grass springs & droplets
     if (!reducedMotion) {
       cloudOffset += dt * 0.0035 * (1 + windGust * 0.22);
-      for (let i = 0; i < waveLengths.length; i++) {
-        const k = (Math.PI * 2) / waveLengths[i];
-        const omega = Math.sqrt(9.81 * k * Math.tanh(k * 3.2));
-        wavePhases[i] += omega * dt;
+      for (let i = 0; i < 4; i++) {
+        wavePhases[i] += waveOmegas[i] * dt;
       }
       for (let i = 0; i < grassMotion.length; i++) {
         const blade = grassMotion[i];
@@ -1543,43 +1741,85 @@ export function initPixelLandscape(
 
     const cel = getCelestialCoords(dayProgress);
 
-    gl.uniform1f(loc.uTime, elapsed);
-    gl.uniform2f(loc.uResolution, vw, vh);
-    gl.uniform2f(loc.uMouse, mouse.x, mouse.y);
-    gl.uniform1f(loc.uMouseActive, mouse.active);
-    gl.uniform1f(loc.uDayProgress, dayProgress);
-    gl.uniform1f(loc.uWindGust, windGust);
-    gl.uniform1f(loc.uMicroRipple, microRipple);
-    gl.uniform1f(loc.uReducedMotion, reducedMotion ? 1.0 : 0.0);
-    gl.uniform1f(loc.uIntroProgress, introProgress);
-    gl.uniform3f(loc.uIntroDrop, introDropX, introDropY, introDropVis);
-    gl.uniform1f(loc.uCloudOffset, cloudOffset);
-    gl.uniform4fv(loc.uWavePhases, wavePhases);
-    gl.uniform1fv(loc.uGrassBend, grassBendBuf);
+    // 5. Pass 1: Update Offscreen Sky FBO only when needed (temporal cache)
+    const meteorActive = dayProgress < 0.55 && (
+      ((elapsed + 22.0) % 23.0) < 1.25 || ((elapsed + 9.0) % 37.0) < 1.25
+    );
+    const mouseMovedSky = Math.abs(mouse.x - lastSkyMouseX) > 0.0008
+      || Math.abs(mouse.y - lastSkyMouseY) > 0.0008;
+    const skyIntervalMs = dayProgress > 0.12 ? 33 : 50; // 30fps for day birds, 20fps for calm night drift
+    const shouldRenderSky = skyDirty
+      || palChanged
+      || mouseMovedSky
+      || meteorActive
+      || (now - lastSkyRenderMs) >= skyIntervalMs;
 
-    gl.uniform3fv(loc.uSkyTop, activePal.skyTop);
-    gl.uniform3fv(loc.uSkyMid, activePal.skyMid);
-    gl.uniform3fv(loc.uSkyLow, activePal.skyLow);
-    gl.uniform3fv(loc.uCloudHi, activePal.cloudHi);
-    gl.uniform3fv(loc.uCloudLit, activePal.cloudLit);
-    gl.uniform3fv(loc.uCloudShad, activePal.cloudShad);
-    gl.uniform3fv(loc.uMoonCol, activePal.moon);
-    gl.uniform3fv(loc.uSunCol, activePal.sun);
-    gl.uniform3fv(loc.uSeaTop, activePal.seaTop);
-    gl.uniform3fv(loc.uSeaMid, activePal.seaMid);
-    gl.uniform3fv(loc.uSeaDeep, activePal.seaDeep);
-    gl.uniform3fv(loc.uSeaGlint, activePal.seaGlint);
-    gl.uniform3fv(loc.uGrassBack, activePal.grassBack);
-    gl.uniform3fv(loc.uGrassMid, activePal.grassMid);
-    gl.uniform3fv(loc.uGrassFront, activePal.grassFront);
-    gl.uniform3fv(loc.uGrassTip, activePal.grassTip);
+    if (shouldRenderSky) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, skyFbo);
+      gl.viewport(0, 0, vw, skyH);
+      gl.useProgram(skyProg);
+      if (paletteDirtySky) uploadSkyPalette();
 
-    gl.uniform2f(loc.uMoonPos, cel.moon[0], cel.moon[1]);
-    gl.uniform2f(loc.uSunPos, cel.sun[0], cel.sun[1]);
-    gl.uniform4fv(loc.uSplashes, splashBuf);
-    gl.uniform4fv(loc.uDrops, dropBuf);
+      gl.uniform1f(skyLoc.uTime, elapsed);
+      gl.uniform2f(skyLoc.uResolution, vw, vh);
+      gl.uniform2f(skyLoc.uSkyRes, vw, skyH);
+      gl.uniform2f(skyLoc.uMouse, mouse.x, mouse.y);
+      gl.uniform1f(skyLoc.uDayProgress, dayProgress);
+      gl.uniform1f(skyLoc.uReducedMotion, reducedMotion ? 1.0 : 0.0);
+      gl.uniform1f(skyLoc.uCloudOffset, cloudOffset);
+      gl.uniform2f(skyLoc.uMoonPos, cel.moon[0], cel.moon[1]);
+      gl.uniform2f(skyLoc.uSunPos, cel.sun[0], cel.sun[1]);
+
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+
+      skyDirty = false;
+      lastSkyMouseX = mouse.x;
+      lastSkyMouseY = mouse.y;
+      lastSkyRenderMs = now;
+    }
+
+    // 6. Pass 2: Full-viewport Scene Composite (cached sky + reflected sea + grass + intro)
+    gl.viewport(0, 0, vw, vh);
+    gl.useProgram(sceneProg);
+    if (paletteDirtyScene) uploadScenePalette();
+
+    gl.uniform1f(sceneLoc.uTime, elapsed);
+    gl.uniform2f(sceneLoc.uResolution, vw, vh);
+    gl.uniform2f(sceneLoc.uMouse, mouse.x, mouse.y);
+    gl.uniform1f(sceneLoc.uMouseActive, mouse.active);
+    gl.uniform1f(sceneLoc.uDayProgress, dayProgress);
+    gl.uniform1f(sceneLoc.uWindGust, windGust);
+    gl.uniform1f(sceneLoc.uMicroRipple, microRipple);
+    gl.uniform1f(sceneLoc.uReducedMotion, reducedMotion ? 1.0 : 0.0);
+    gl.uniform1f(sceneLoc.uIntroProgress, introProgress);
+    gl.uniform3f(sceneLoc.uIntroDrop, introDropX, introDropY, introDropVis);
+    gl.uniform4fv(sceneLoc.uWavePhases, wavePhases);
+    gl.uniform1fv(sceneLoc.uGrassBend, grassBendBuf);
+    gl.uniform2f(sceneLoc.uMoonPos, cel.moon[0], cel.moon[1]);
+    gl.uniform2f(sceneLoc.uSunPos, cel.sun[0], cel.sun[1]);
+    gl.uniform4fv(sceneLoc.uSplashes, splashBuf);
+    gl.uniform4fv(sceneLoc.uDrops, dropBuf);
 
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    // 7. Adaptive resolution guard (steps down gently on slow/integrated GPUs)
+    frameCount++;
+    if (!reducedMotion && frameCount > 12 && rawDeltaMs > 4 && rawDeltaMs < 250) {
+      frameDeltaEma = frameDeltaEma * 0.9 + rawDeltaMs * 0.1;
+      if (
+        introProgress >= 1.0 &&
+        frameCount > 30 &&
+        frameDeltaEma > 28 &&
+        resScale > 0.68 &&
+        now - lastScaleDropMs > 2500
+      ) {
+        resScale = resScale > 0.85 ? 0.80 : 0.65;
+        frameDeltaEma = 18;
+        lastScaleDropMs = now;
+        resize();
+      }
+    }
   };
 
   let running = true;
@@ -1596,15 +1836,16 @@ export function initPixelLandscape(
       cancelAnimationFrame(rafId);
     } else if (running) {
       lastTime = performance.now();
+      skyDirty = true;
       if (reducedMotion) renderSingleFrame(lastTime);
       else rafId = requestAnimationFrame(loop);
     }
   };
   document.addEventListener('visibilitychange', onVisibility);
 
-  if (reducedMotion) {
-    renderSingleFrame(performance.now());
-  } else {
+  // Render frame 0 immediately so the sky FBO is primed before the first RAF tick
+  renderSingleFrame(startTime);
+  if (!reducedMotion) {
     rafId = requestAnimationFrame(loop);
   }
 
@@ -1626,18 +1867,21 @@ export function initPixelLandscape(
         dayProgress = next;
         dayFrom = next;
         dayTarget = next;
+        recomputeActivePalette();
+        skyDirty = true;
         renderSingleFrame(performance.now());
       } else {
         dayFrom = dayProgress;
         dayTarget = next;
         dayStart = performance.now();
+        skyDirty = true;
       }
     },
     setPalette(id: PaletteId, instant = false) {
       if (!PALETTES[id]) return;
       const now = performance.now();
-      const curNight = mixWorldPalette(palFromNight, palToNight, palLerp);
-      const curDay = mixWorldPalette(palFromDay, palToDay, palLerp);
+      const curNight = mixWorldPaletteCopy(palFromNight, palToNight, palLerp);
+      const curDay = mixWorldPaletteCopy(palFromDay, palToDay, palLerp);
       currentPaletteId = id;
       palFromNight = curNight;
       palFromDay = curDay;
@@ -1645,10 +1889,13 @@ export function initPixelLandscape(
       palToDay = PALETTES[id].day;
       if (instant || reducedMotion) {
         palLerp = 1;
+        recomputeActivePalette();
+        skyDirty = true;
         renderSingleFrame(now);
       } else {
         palStart = now;
         palLerp = 0;
+        skyDirty = true;
       }
     },
     triggerWindGust() {
@@ -1665,7 +1912,6 @@ export function initPixelLandscape(
       }
       const ux = clientX / Math.max(1, window.innerWidth);
       const uy = 1.0 - clientY / Math.max(1, window.innerHeight);
-      // Open sea region (between foreground grass and horizon at 0.365)
       if (uy >= 0.14 && uy <= 0.37) {
         const wy = Math.min(0.35, Math.max(0.18, uy));
         pushSplash(ux, wy, 1.25);
@@ -1686,6 +1932,15 @@ export function initPixelLandscape(
       window.removeEventListener('resize', resize);
       document.removeEventListener('visibilitychange', onVisibility);
       mq.removeEventListener?.('change', onMqChange);
+      gl.deleteFramebuffer(skyFbo);
+      gl.deleteTexture(skyTex);
+      gl.deleteTexture(noiseTex);
+      gl.deleteProgram(skyProg);
+      gl.deleteProgram(sceneProg);
+      gl.deleteShader(vs);
+      gl.deleteShader(skyFs);
+      gl.deleteShader(sceneFs);
+      gl.deleteVertexArray(vao);
     }
   };
 }
