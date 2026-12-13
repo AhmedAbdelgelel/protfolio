@@ -200,9 +200,7 @@ const projCount = String(data.projects.length).padStart(2, '0');
               <div class="id-titles">
                 <h1 class="id-name">{data.identity.name}</h1>
                 <p class="id-role">
-                  {data.identity.role}
-                  <span class="role-sep" aria-hidden="true">·</span>
-                  <a href={localePath(lang, '/about/')} class="role-about-link">{data.controls.aboutLink}</a>
+                  {data.identity.role}<span class="role-about-wrap"><span class="role-sep" aria-hidden="true">·</span><a href={localePath(lang, '/about/')} class="role-about-link">{data.controls.aboutLink}</a></span>
                 </p>
               </div>
             </div>
@@ -228,33 +226,21 @@ const projCount = String(data.projects.length).padStart(2, '0');
                 data-label-default={data.controls.copyEmail}
                 data-label-copied={data.controls.copied}
               >
+                <span class="copy-icon-wrap" aria-hidden="true">
+                  <svg class="copy-icon copy-icon--copy" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="5.5" y="5.5" width="8" height="8" rx="1.6" />
+                    <path d="M10.5 5.5V3.9A1.4 1.4 0 0 0 9.1 2.5H3.9A1.4 1.4 0 0 0 2.5 3.9v5.2a1.4 1.4 0 0 0 1.4 1.4h1.6" />
+                  </svg>
+                  <svg class="copy-icon copy-icon--check" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M3.25 8.5 6.4 11.6 12.75 4.8" />
+                  </svg>
+                </span>
                 <span data-copy-label>{data.controls.copyEmail}</span>
               </button>
             </div>
 
             <!-- Compact 40x40 square icon row with concave-fillet SVG morph hover labels -->
             <nav class="icon-row" aria-label="contact" data-enter-sea>
-              <a
-                href={contactInfo.resumeUrl}
-                target="_blank"
-                rel="noopener"
-                class="morph-btn morph-btn--accent"
-                data-morph-btn
-                aria-label={data.controls.resume}
-              >
-                <svg class="morph-svg" width="110" height="70" viewBox="0 0 110 70" aria-hidden="true">
-                  <path class="morph-path" d="" />
-                </svg>
-                <span class="morph-icon">
-                  <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M5.5 2.75h6L15.25 6.5v10.75h-9.75z" />
-                    <path d="M11.25 2.75V6.75h4" />
-                    <path d="M8 10.75h4.25M8 13.75h3" />
-                  </svg>
-                </span>
-                <span class="morph-tip" data-morph-tip>{data.controls.resume}</span>
-              </a>
-
               <a
                 href={'mailto:' + contactInfo.email}
                 class="morph-btn"
@@ -364,6 +350,7 @@ const projCount = String(data.projects.length).padStart(2, '0');
                 <div class="master-detail">
                   <div class="drum-rail" data-drum="experience" role="listbox" aria-label={data.tabs.experience}>
                     <div class="drum-stage">
+                      <span class="drum-active-bar" data-drum-bar="experience" aria-hidden="true"></span>
                       {data.experience.map((job, idx) => (
                         <button
                           type="button"
@@ -423,6 +410,7 @@ const projCount = String(data.projects.length).padStart(2, '0');
                 <div class="master-detail">
                   <div class="drum-rail" data-drum="projects" role="listbox" aria-label={data.tabs.projects}>
                     <div class="drum-stage">
+                      <span class="drum-active-bar" data-drum-bar="projects" aria-hidden="true"></span>
                       {data.projects.map((project, idx) => (
                         <button
                           type="button"
@@ -642,19 +630,24 @@ const projCount = String(data.projects.length).padStart(2, '0');
       };
 
       // -----------------------------------------------------------------------
-      // 2. Initialize Optimized WebGL2 Pixel-Art + Bayer Dither Landscape
+      // 2. Launch Jelly Entrance Immediately + Boot WebGL2 Landscape on Next Frame
       // -----------------------------------------------------------------------
-      const landscape = landscapeCanvas
-        ? initPixelLandscape(landscapeCanvas, initialPalette, initialLight, {
-            onIntroImpact: launchWorldEntrance
-          })
-        : null;
+      launchWorldEntrance();
 
-      if (reducedMotion || !landscape) {
-        launchWorldEntrance();
+      let landscape: ReturnType<typeof initPixelLandscape> = null;
+      const bootLandscape = () => {
+        if (!landscapeCanvas) return;
+        landscape = initPixelLandscape(landscapeCanvas, initialPalette, initialLight);
+        if (landscape) {
+          landscape.setPalette((root.dataset.palette as PaletteId) || initialPalette, true);
+          landscape.setTheme(root.dataset.theme === 'light', true);
+        }
+      };
+
+      if (reducedMotion) {
+        bootLandscape();
       } else {
-        // Fallback guard in case tab opens in background before impact frame
-        window.setTimeout(launchWorldEntrance, 850);
+        requestAnimationFrame(bootLandscape);
       }
 
       // -----------------------------------------------------------------------
@@ -757,13 +750,23 @@ const projCount = String(data.projects.length).padStart(2, '0');
         panelUnifiedStroke.setAttribute('d', strokePath);
       };
 
+      let bridgePaintQueued = false;
+      const scheduleBridgePaint = () => {
+        if (bridgePaintQueued) return;
+        bridgePaintQueued = true;
+        requestAnimationFrame(() => {
+          bridgePaintQueued = false;
+          applyBridgeTransform();
+        });
+      };
+
       const bridgeX = createSpringScalar({
         initial: 0,
         stiffness: 265,
         damping: 19,
         epsilon: 0.15,
-        onUpdate: applyBridgeTransform,
-        onRest: applyBridgeTransform
+        onUpdate: scheduleBridgePaint,
+        onRest: scheduleBridgePaint
       });
 
       const bridgeW = createSpringScalar({
@@ -771,8 +774,8 @@ const projCount = String(data.projects.length).padStart(2, '0');
         stiffness: 265,
         damping: 19,
         epsilon: 0.15,
-        onUpdate: applyBridgeTransform,
-        onRest: applyBridgeTransform
+        onUpdate: scheduleBridgePaint,
+        onRest: scheduleBridgePaint
       });
 
       const syncTabBridge = (instant = false) => {
@@ -842,6 +845,9 @@ const projCount = String(data.projects.length).padStart(2, '0');
         if (nextPanel) {
           delete nextPanel.dataset.exiting;
           nextPanel.dataset.active = 'true';
+          if (id === 'experience' || id === 'projects') {
+            syncDrumBar(id, drumIndices[id]);
+          }
           if (!reducedMotion) {
             jellySlideEnter(nextPanel, {
               fromX: 28 * dir,
@@ -912,6 +918,14 @@ const projCount = String(data.projects.length).padStart(2, '0');
       const drumIndices: Record<string, number> = { experience: 0, projects: 0 };
       const wheelLocks: Record<string, number> = { experience: 0, projects: 0 };
 
+      const syncDrumBar = (group: string, idx: number) => {
+        const bar = document.querySelector<HTMLElement>(`[data-drum-bar="${group}"]`);
+        const item = document.querySelector<HTMLElement>(`[data-drum-item="${group}"][data-index="${idx}"]`);
+        if (!bar || !item || !item.offsetHeight) return;
+        const barY = item.offsetTop + (item.offsetHeight - 32) / 2;
+        bar.style.setProperty('--bar-y', `${barY.toFixed(1)}px`);
+      };
+
       const setDrumIndex = (group: string, nextIndex: number) => {
         const items = Array.from(document.querySelectorAll<HTMLButtonElement>(`[data-drum-item="${group}"]`));
         const entries = Array.from(document.querySelectorAll<HTMLElement>(`[data-entry="${group}"]`));
@@ -925,6 +939,7 @@ const projCount = String(data.projects.length).padStart(2, '0');
         items.forEach((item, idx) => {
           item.setAttribute('aria-selected', idx === clamped ? 'true' : 'false');
         });
+        syncDrumBar(group, clamped);
 
         entries.forEach((entry, idx) => {
           entry.dataset.active = idx === clamped ? 'true' : 'false';
@@ -1354,6 +1369,9 @@ const projCount = String(data.projects.length).padStart(2, '0');
           syncOpen();
         });
         btn.addEventListener('click', () => {
+          isHovered = false;
+          isFocusVisible = false;
+          spring.setTarget(0);
           jellyPulse(
             btn,
             isHorizontalDock()
@@ -1365,21 +1383,50 @@ const projCount = String(data.projects.length).padStart(2, '0');
 
       const allMorphTasks = [...morphTasks, ...dockMorphTasks];
       batchMeasureMorphs(allMorphTasks);
+      syncDrumBar('experience', 0);
+      syncDrumBar('projects', 0);
 
       if (document.fonts?.ready) {
         document.fonts.ready.then(() => {
           syncTabBridge(true);
           batchMeasureMorphs(allMorphTasks);
+          syncDrumBar('experience', drumIndices.experience);
+          syncDrumBar('projects', drumIndices.projects);
         });
       }
 
       const handleLayoutChange = () => {
         syncTabBridge(true);
         batchMeasureMorphs(allMorphTasks);
+        syncDrumBar('experience', drumIndices.experience);
+        syncDrumBar('projects', drumIndices.projects);
         if (utilityDock && !root.classList.contains('is-world-entering')) {
           utilityDock.style.transform = '';
         }
       };
+
+      // Pure-CSS throttled cursor sheen on the right panel (zero blur, 1 rAF cap)
+      if (panelCol && panelUnifiedBg && !reducedMotion) {
+        let sheenRaf = 0;
+        let sheenX = 0;
+        let sheenY = 0;
+        panelCol.addEventListener(
+          'pointermove',
+          (e) => {
+            if (e.pointerType === 'touch') return;
+            sheenX = e.clientX;
+            sheenY = e.clientY;
+            if (sheenRaf) return;
+            sheenRaf = requestAnimationFrame(() => {
+              sheenRaf = 0;
+              const rect = panelCol.getBoundingClientRect();
+              panelUnifiedBg.style.setProperty('--mx', `${(sheenX - rect.left).toFixed(1)}px`);
+              panelUnifiedBg.style.setProperty('--my', `${(sheenY - rect.top).toFixed(1)}px`);
+            });
+          },
+          { passive: true }
+        );
+      }
 
       window.addEventListener('resize', handleLayoutChange);
       dockMedia.addEventListener?.('change', () => {
@@ -1406,6 +1453,7 @@ const projCount = String(data.projects.length).padStart(2, '0');
           ? 'translateY(-50%)'
           : `translate3d(0, ${((1 - val) * -10).toFixed(2)}px, 0)`;
 
+        paletteMenu.style.visibility = opacity > 0.01 ? 'visible' : 'hidden';
         paletteMenu.style.opacity = opacity.toFixed(3);
         paletteMenu.style.transform = `${yPrefix} scale(${sx.toFixed(4)}, ${sy.toFixed(4)})`;
       };
@@ -1419,6 +1467,7 @@ const projCount = String(data.projects.length).padStart(2, '0');
           if (!paletteMenu) return;
           const open = paletteMenu.dataset.open === 'true';
           const isDesktop = !isHorizontalDock();
+          paletteMenu.style.visibility = open ? 'visible' : 'hidden';
           paletteMenu.style.opacity = open ? '1' : '0';
           paletteMenu.style.transform = open
             ? (isDesktop ? 'translateY(-50%)' : 'translate3d(0, 0, 0)')
@@ -1534,6 +1583,7 @@ const projCount = String(data.projects.length).padStart(2, '0');
           if (nextHover !== lastCelestialHover) {
             lastCelestialHover = nextHover;
             viewportShell.classList.toggle('is-celestial-hover', nextHover);
+            landscape.setCelestialHover(nextHover);
           }
         },
         { passive: true }
@@ -1574,6 +1624,10 @@ const projCount = String(data.projects.length).padStart(2, '0');
     </script>
 
     <style>
+      .role-about-wrap {
+        white-space: nowrap;
+      }
+
       .role-sep {
         margin-inline: 0.28rem;
         opacity: 0.65;

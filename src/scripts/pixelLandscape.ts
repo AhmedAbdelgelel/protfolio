@@ -290,6 +290,7 @@ uniform float uReducedMotion;
 uniform float uCloudOffset;
 uniform vec2 uMoonPos;
 uniform vec2 uSunPos;
+uniform float uCelestialHover;
 
 uniform vec3 uSkyTop;
 uniform vec3 uSkyMid;
@@ -571,8 +572,14 @@ vec3 applyCelestials(vec3 col, vec2 uv, vec2 celOff, float horizonY, float aspec
     float mRad = 0.027;
     float mVis = smoothstep(horizonY - 0.04, horizonY + 0.04, mPos.y)
                * (1.0 - smoothstep(0.52, 0.92, uDayProgress));
-    float halo = (exp(-mDist * 19.0) * 0.19 + exp(-mDist * 6.5) * 0.022) * mVis;
+    float halo = (exp(-mDist * 19.0) * (0.19 + uCelestialHover * 0.14) + exp(-mDist * 6.5) * 0.022) * mVis;
     col = mix(col, uMoonCol, halo * (0.82 + thresh * 0.18));
+    if (uCelestialHover > 0.02 && mVis > 0.05) {
+      float ring = exp(-pow((mDist - (mRad + 0.016)) * 125.0, 2.0)) * uCelestialHover * mVis;
+      if (ring > thresh * 0.55) {
+        col = mix(col, uMoonCol, clamp(ring * 0.72, 0.0, 0.72));
+      }
+    }
     if (mDist < mRad && mVis > 0.05) {
       vec2 cut = md - vec2(0.011, 0.007);
       if (length(cut) > mRad * 0.84) {
@@ -592,8 +599,14 @@ vec3 applyCelestials(vec3 col, vec2 uv, vec2 celOff, float horizonY, float aspec
                * smoothstep(0.08, 0.48, uDayProgress);
     float ang = (abs(sd.x) + abs(sd.y) > 0.0001) ? atan(sd.y, sd.x) : 0.0;
     float rays = 0.5 + 0.5 * sin(ang * 8.0 + t * 0.3);
-    float sunHalo = (exp(-sDist * 15.0) * (0.25 + 0.035 * rays) + exp(-sDist * 5.5) * 0.03) * sVis;
+    float sunHalo = (exp(-sDist * 15.0) * (0.25 + uCelestialHover * 0.14 + 0.035 * rays) + exp(-sDist * 5.5) * 0.03) * sVis;
     col = mix(col, uSunCol, sunHalo * (0.80 + thresh * 0.20));
+    if (uCelestialHover > 0.02 && sVis > 0.05) {
+      float ring = exp(-pow((sDist - (sRad + 0.018)) * 115.0, 2.0)) * uCelestialHover * sVis;
+      if (ring > thresh * 0.55) {
+        col = mix(col, uSunCol, clamp(ring * 0.75, 0.0, 0.75));
+      }
+    }
     if (sDist < sRad && sVis > 0.05) {
       vec3 core = mix(uSunCol, vec3(1.0, 0.98, 0.92), smoothstep(sRad, 0.0, sDist) * 0.55);
       col = mix(col, core, clamp(sVis, 0.0, 1.0));
@@ -721,8 +734,8 @@ uniform float uDayProgress;
 uniform float uWindGust;
 uniform float uMicroRipple;
 uniform float uReducedMotion;
-uniform float uIntroProgress;
-uniform vec3 uIntroDrop;
+uniform vec4 uComet;
+uniform vec4 uCometPath;
 uniform vec4 uWavePhases;
 uniform float uGrassBend[3];
 uniform vec2 uMoonPos;
@@ -824,70 +837,78 @@ vec3 applyFishSchool(vec3 col, vec2 uv, float horizonY, float t, float thresh) {
   return mix(col, fishCol, clamp(coverage * waterClarity, 0.0, 0.56));
 }
 
-vec3 applyWorldEntrance(vec3 col, vec2 uv, float horizonY, float aspect, float thresh) {
-  float p = clamp(uIntroProgress, 0.0, 1.0);
-  if (p >= 0.999 && uIntroDrop.z <= 0.001) return col;
+vec3 applyAmbientComet(vec3 col, vec2 px, vec2 uv, float horizonY, float t, float thresh) {
+  float vis = uComet.z;
+  float splashFlash = uComet.w;
+  if (vis <= 0.005 && splashFlash <= 0.005) return col;
 
-  float baseEmerge = smoothstep(0.0, 0.24, p);
-  vec3 dormantSky = mix(uSkyTop * 0.35, mix(uSkyMid, uSkyLow, exp(-max(0.0, uv.y - horizonY) * 5.0)), 0.35 + 0.45 * baseEmerge);
-  vec3 dormantSea = mix(uSeaDeep * 0.42, mix(uSeaDeep, uSeaMid, 0.55), 0.30 + 0.50 * baseEmerge);
-  float skyBlend = smoothstep(horizonY - 0.045, horizonY + 0.045, uv.y);
-  vec3 dormant = mix(dormantSea, dormantSky, skyBlend);
-  float horGlow = exp(-abs(uv.y - horizonY) * 14.0) * baseEmerge * 0.28;
-  dormant = mix(dormant, uSkyLow, horGlow);
-
-  if (p >= 0.24) {
-    float q = clamp((p - 0.24) / 0.76, 0.0, 1.0);
-    float qEased = 1.0 - pow(max(0.0, 1.0 - q), 2.35);
-    vec2 origin = vec2(0.48, 0.27);
-    vec2 diff = (uv - origin) * vec2(aspect * 0.85, 1.0);
-    float dist = length(diff);
-    float maxDist = length(vec2(aspect * 0.85 * 0.62, 0.80)) + 0.14;
-    float angle = (abs(diff.x) + abs(diff.y) > 0.0001) ? atan(diff.y, diff.x) : 0.0;
-    float organic = sin(angle * 5.0 + q * 3.5) * 0.018
-                  + sin(angle * 11.0 - q * 6.0) * 0.009
-                  + (lutNoise(uv * 16.0) - 0.5) * 0.042
-                  + (thresh - 0.5) * 0.024;
-    float waveFront = 0.035 + qEased * maxDist;
-    float edgeDist = dist + organic;
-    float revealBand = 1.0 - smoothstep(waveFront - 0.045, waveFront + 0.025, edgeDist);
-    float reveal = mix(revealBand > thresh * 0.85 ? 1.0 : 0.0, 1.0, smoothstep(0.88, 1.0, q));
-
-    col = mix(dormant, col, reveal);
-
-    // Crisp liquid ripple crest + subtle trailing shimmer ring
-    float crestDelta = edgeDist - waveFront;
-    float crestBand = exp(-(crestDelta * crestDelta) * 1156.0) * (1.0 - smoothstep(0.68, 1.0, q));
-    float trailDelta = edgeDist - (waveFront - 0.075);
-    float trailBand = exp(-(trailDelta * trailDelta) * 1400.0) * (1.0 - smoothstep(0.55, 0.92, q)) * 0.42;
-    float waveGlow = max(crestBand, trailBand);
-    if (waveGlow > thresh * 0.70) {
-      col = mix(col, uSeaGlint, clamp(waveGlow * 0.58, 0.16, 0.60));
+  // Brief natural water-entry foam glint right where a sea-plunging comet hits the water
+  if (splashFlash > 0.005 && uv.y < horizonY) {
+    vec2 fPx = (px + 0.5) - (floor(uCometPath.zw * uResolution) + 0.5);
+    float fDist = length(vec2(fPx.x * 0.42, fPx.y * 1.35));
+    float fGlow = exp(-fDist * 0.28) * splashFlash * splashFlash;
+    if (fGlow > thresh * 0.42) {
+      vec3 foamCol = mix(uSeaGlint, vec3(1.0, 0.99, 0.95), clamp(splashFlash * 0.75, 0.0, 0.85));
+      col = mix(col, foamCol, clamp(fGlow * 0.76, 0.0, 0.80));
     }
-  } else {
-    col = dormant;
   }
 
-  if (uIntroDrop.z > 0.01) {
-    vec2 dPx = (uv - uIntroDrop.xy) * uResolution;
-    float headDist = length(vec2(dPx.x / 2.2, dPx.y / 2.6));
-    float headMask = 1.0 - smoothstep(0.65, 1.15, headDist);
-    float tailMask = 0.0;
-    if (dPx.y > 0.0 && dPx.y < 18.0) {
-      float tTail = dPx.y / 18.0;
-      float tailHalfW = mix(1.75, 0.22, sqrt(tTail) * mix(1.0, tTail, 0.44));
-      if (abs(dPx.x) <= tailHalfW) {
-        tailMask = (1.0 - tTail) * 0.85;
+  // Natural pixel-art shooting star / comet streaking diagonally across the live sky
+  if (vis > 0.005) {
+    vec2 headPx = floor(uComet.xy * uResolution) + 0.5;
+    vec2 pathVec = (uCometPath.zw - uCometPath.xy) * uResolution;
+    float pathLen = max(1.0, length(pathVec));
+    vec2 velDir = pathVec / pathLen;
+    vec2 perpDir = vec2(-velDir.y, velDir.x);
+
+    vec2 dPx = (px + 0.5) - headPx;
+    float headDist = length(dPx);
+    float along = -dot(dPx, velDir);
+    float perp = abs(dot(dPx, perpDir));
+
+    // Subtle Bayer-dithered atmospheric glow around the comet head
+    float coma = exp(-headDist * 0.22) * 0.34 * vis;
+    if (coma > thresh * 0.42) {
+      col = mix(col, mix(uSkyLow, uSeaGlint, 0.76), clamp(coma, 0.0, 0.44));
+    }
+
+    // Slender, natural diagonal shooting-star tail dissolving into crisp pixel sparks
+    float tailLen = 64.0;
+    if (along >= -1.0 && along <= tailLen * 1.2 && perp <= 4.2) {
+      float tailFrac = clamp(along / tailLen, 0.0, 1.0);
+      float fade = pow(max(0.0, 1.0 - tailFrac), 1.65) * vis;
+      float halfW = mix(1.55, 0.28, pow(tailFrac, 0.68));
+
+      if (along >= 0.0 && along <= tailLen && perp <= halfW) {
+        float coreFrac = clamp(1.0 - perp / max(0.30, halfW), 0.0, 1.0);
+        float intensity = fade * (0.48 + 0.52 * coreFrac);
+        if (intensity > thresh * 0.52) {
+          vec3 emberCol = mix(uSkyLow, uSeaGlint, 0.72);
+          vec3 hotCol = mix(uSeaGlint, vec3(1.0, 0.99, 0.94), clamp((1.0 - tailFrac * 1.45) * coreFrac, 0.0, 1.0));
+          vec3 tailCol = mix(emberCol, hotCol, clamp(coreFrac * 0.72 + (1.0 - tailFrac) * 0.48, 0.0, 1.0));
+          col = mix(col, tailCol, clamp(intensity * 1.12, 0.22, 0.95));
+        }
+      } else if (along > 4.0 && perp <= halfW + 1.8) {
+        // Sparse fine 1px pixel embers shedding naturally behind the comet
+        float sparkChance = hash12(px + floor(t * 28.0) * 7.13);
+        float wakeFade = max(0.0, 1.0 - along / (tailLen * 1.2));
+        if (sparkChance > 0.91 - wakeFade * 0.07) {
+          col = mix(col, mix(uSeaGlint, vec3(1.0, 0.98, 0.92), 0.5), wakeFade * vis * 0.82);
+        }
       }
     }
-    float dropGlow = exp(-length(dPx) * 0.20) * 0.48;
-    if (dropGlow > thresh * 0.18) {
-      col = mix(col, mix(uSeaTop, uSeaGlint, 0.65), dropGlow * uIntroDrop.z);
+
+    // Crisp luminous pixel-art comet nucleus + delicate 1px star glint
+    bool onCross = (abs(dPx.x) < 0.55 && abs(dPx.y) <= 2.6) || (abs(dPx.y) < 0.55 && abs(dPx.x) <= 2.6);
+    if (onCross && headDist > 1.2) {
+      float armFade = clamp(1.0 - headDist / 3.2, 0.0, 1.0) * vis;
+      col = mix(col, vec3(1.0, 0.98, 0.92), armFade * 0.65);
     }
-    float dropVis = max(headMask, tailMask) * uIntroDrop.z;
-    if (dropVis > thresh * 0.22) {
-      vec3 dropCol = mix(uSeaGlint, vec3(1.0, 0.98, 0.94), headMask * 0.68);
-      col = mix(col, dropCol, clamp(dropVis, 0.0, 1.0));
+    if (headDist <= 1.85) {
+      vec3 coreCol = headDist <= 1.05
+        ? vec3(1.0, 0.995, 0.96)
+        : mix(uSeaGlint, vec3(1.0, 0.98, 0.92), 0.72);
+      col = mix(col, coreCol, vis);
     }
   }
   return col;
@@ -1060,7 +1081,7 @@ void main() {
       float baseCell = floor(gxPx / spacing);
       float maxFrac = (layer == 0) ? 0.265 : (layer == 1) ? 0.215 : 0.175;
       float baseW = (layer == 0) ? 1.45 : (layer == 1) ? 1.90 : 2.55;
-      int span = (layer == 0) ? 5 : (layer == 1) ? 4 : 3;
+      int span = (layer == 0) ? 3 : (layer == 1) ? 3 : 2;
 
       bool hitBlade = false;
       bool hitRim = false;
@@ -1069,7 +1090,7 @@ void main() {
       float bestSeed = 0.0;
       float bestLightCatch = 0.5;
 
-      for (int dc = -5; dc <= 5; dc++) {
+      for (int dc = -3; dc <= 3; dc++) {
         if (dc < -span || dc > span) continue;
         float cellId = baseCell + float(dc);
         float seed  = hash11(cellId * 1.17 + lf * 97.3);
@@ -1170,7 +1191,7 @@ void main() {
     }
   }
 
-  col = applyWorldEntrance(col, uv, horizonY, aspect, thresh);
+  col = applyAmbientComet(col, px, uv, horizonY, t, thresh);
   fragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
 }
 `;
@@ -1186,6 +1207,7 @@ export interface LandscapeController {
   triggerMicroRipple: () => void;
   handleBackgroundClick: (clientX: number, clientY: number) => 'toggle-theme' | 'sea-splash' | 'none';
   isOverCelestial: (clientX: number, clientY: number) => boolean;
+  setCelestialHover: (hovered: boolean) => void;
   destroy: () => void;
 }
 
@@ -1364,6 +1386,7 @@ export function initPixelLandscape(
     uCloudOffset: USky('uCloudOffset'),
     uMoonPos: USky('uMoonPos'),
     uSunPos: USky('uSunPos'),
+    uCelestialHover: USky('uCelestialHover'),
     skyTop: USky('uSkyTop'),
     skyMid: USky('uSkyMid'),
     skyLow: USky('uSkyLow'),
@@ -1386,8 +1409,8 @@ export function initPixelLandscape(
     uWindGust: UScene('uWindGust'),
     uMicroRipple: UScene('uMicroRipple'),
     uReducedMotion: UScene('uReducedMotion'),
-    uIntroProgress: UScene('uIntroProgress'),
-    uIntroDrop: UScene('uIntroDrop'),
+    uComet: UScene('uComet'),
+    uCometPath: UScene('uCometPath'),
     uWavePhases: UScene('uWavePhases'),
     uGrassBend: UScene('uGrassBend[0]'),
     uMoonPos: UScene('uMoonPos'),
@@ -1520,6 +1543,10 @@ export function initPixelLandscape(
   let microRipple = 0;
   let cloudOffset = 0;
   let simulationTime = 0;
+  let celestialHover = 0;
+  let celestialHoverTarget = 0;
+  let lastPointerMoveMs = -9999;
+  let lastFramePaintMs = -9999;
   const wavePhases = new Float32Array(4);
   const waveOmegas = [6.0, 2.7, 1.1, 0.43].map((len) => {
     const k = (Math.PI * 2) / len;
@@ -1582,6 +1609,7 @@ export function initPixelLandscape(
     mouse.tx = e.clientX / Math.max(1, window.innerWidth);
     mouse.ty = 1.0 - e.clientY / Math.max(1, window.innerHeight);
     mouse.targetActive = 1;
+    lastPointerMoveMs = performance.now();
   };
   const onPointerLeave = () => {
     mouse.targetActive = 0;
@@ -1597,17 +1625,73 @@ export function initPixelLandscape(
   const startTime = performance.now();
   let lastTime = startTime;
   let rafId = 0;
-  const INTRO_DURATION = 1850;
-  let introImpactTriggered = reducedMotion;
+
+  // Living ambient comets & occasional ocean-breach ripples in the background
+  interface AmbientComet {
+    active: boolean;
+    bornMs: number;
+    durationMs: number;
+    startX: number;
+    startY: number;
+    endX: number;
+    endY: number;
+    hitsSea: boolean;
+    splashed: boolean;
+    splashBornMs: number;
+  }
+
+  const comet: AmbientComet = {
+    active: false,
+    bornMs: 0,
+    durationMs: 700,
+    startX: 0.25,
+    startY: 1.04,
+    endX: 0.55,
+    endY: 0.25,
+    hitsSea: true,
+    splashed: false,
+    splashBornMs: -9999
+  };
+
+  let nextCometMs = startTime + 2400 + Math.random() * 1400;
+  let nextAmbientRippleMs = startTime + 8500 + Math.random() * 5500;
+
+  const spawnAmbientComet = (now: number) => {
+    const hitsSea = Math.random() < 0.65;
+    if (hitsSea) {
+      const endX = 0.14 + Math.random() * 0.72;
+      const endY = 0.19 + Math.random() * 0.12;
+      const fromLeft = endX > 0.5 ? (Math.random() < 0.76) : (Math.random() < 0.24);
+      const slant = 0.20 + Math.random() * 0.26;
+      comet.startX = Math.max(0.04, Math.min(0.96, endX + (fromLeft ? -slant : slant)));
+      comet.startY = 1.04;
+      comet.endX = endX;
+      comet.endY = endY;
+      comet.durationMs = 620 + Math.random() * 240;
+    } else {
+      // High-sky grazing shooting star
+      const fromLeft = Math.random() < 0.5;
+      comet.startX = fromLeft ? (0.06 + Math.random() * 0.42) : (0.52 + Math.random() * 0.42);
+      comet.startY = 0.92 + Math.random() * 0.10;
+      const spanX = 0.24 + Math.random() * 0.22;
+      comet.endX = Math.max(0.06, Math.min(0.94, comet.startX + (fromLeft ? spanX : -spanX)));
+      comet.endY = 0.54 + Math.random() * 0.18;
+      comet.durationMs = 540 + Math.random() * 220;
+    }
+    comet.hitsSea = hitsSea;
+    comet.splashed = false;
+    comet.bornMs = now;
+    comet.active = true;
+    nextCometMs = now + 6000 + Math.random() * 7000;
+  };
 
   // Adaptive frame-time guard (steps resolution down smoothly if a weak GPU lags)
   let frameCount = 0;
   let frameDeltaEma = 16.6;
   let lastScaleDropMs = startTime;
 
-  if (reducedMotion) {
-    opts?.onIntroImpact?.();
-  }
+  // Immediate entrance callback — no waiting on any intro animation
+  opts?.onIntroImpact?.();
 
   const uploadSkyPalette = () => {
     gl.uniform3fv(skyLoc.skyTop, activePal.skyTop);
@@ -1664,29 +1748,68 @@ export function initPixelLandscape(
       recomputeActivePalette();
     }
 
-    // 2. Pointer inertia + wind & micro-ripple decay
+    // 2. Pointer inertia + wind, micro-ripple & celestial hover decay
     mouse.x += (mouse.tx - mouse.x) * Math.min(1, dt * 8.5);
     mouse.y += (mouse.ty - mouse.y) * Math.min(1, dt * 8.5);
     mouse.active += (mouse.targetActive - mouse.active) * Math.min(1, dt * 6.0);
+    const prevCelHover = celestialHover;
+    celestialHover += (celestialHoverTarget - celestialHover) * Math.min(1, dt * 10.0);
+    if (Math.abs(celestialHover - celestialHoverTarget) < 0.005) celestialHover = celestialHoverTarget;
+    const celHoverChanged = Math.abs(celestialHover - prevCelHover) > 0.002;
     windGust = windGust > 0.001 ? windGust * Math.pow(0.18, dt) : 0;
     microRipple = microRipple > 0.001 ? microRipple * Math.pow(0.08, dt) : 0;
 
-    // 3. Intro drop + frame-synced one-shot impact into open sea
-    const introProgress = reducedMotion ? 1.0 : Math.min(1, (now - startTime) / INTRO_DURATION);
-    const introDropX = 0.48;
-    let introDropY = 0.27;
-    let introDropVis = 0.0;
+    // 3. Living background comets & subtle ambient ocean ripples
+    let cometHeadX = comet.endX;
+    let cometHeadY = comet.endY;
+    let cometVis = 0.0;
+    let cometSplashFlash = 0.0;
 
-    if (!reducedMotion && introProgress < 0.24) {
-      const tDrop = introProgress / 0.24;
-      introDropY = 0.96 - (0.96 - 0.27) * (tDrop * tDrop);
-      introDropVis = Math.min(1.0, tDrop * 4.5);
-    } else if (!reducedMotion && !introImpactTriggered) {
-      introImpactTriggered = true;
-      pushSplash(0.48, 0.27, 1.45);
-      spawnDroplets(0.48, 0.27);
-      windGust = Math.max(windGust, 0.95);
-      opts?.onIntroImpact?.();
+    if (!reducedMotion) {
+      if (!comet.active && now >= nextCometMs) {
+        spawnAmbientComet(now);
+      }
+
+      if (comet.active) {
+        const tComet = (now - comet.bornMs) / comet.durationMs;
+        if (tComet < 1.0) {
+          const travel = tComet * (0.42 + 0.58 * tComet);
+          cometHeadX = lerp(comet.startX, comet.endX, travel);
+          cometHeadY = lerp(comet.startY, comet.endY, travel);
+          const fadeIn = Math.min(1.0, tComet * 5.0);
+          const fadeOut = comet.hitsSea ? 1.0 : Math.max(0.0, 1.0 - Math.max(0, (tComet - 0.68) / 0.32));
+          // Slightly softer in full bright daylight so comets still feel natural
+          const skyScale = lerp(1.0, 0.58, dayProgress);
+          cometVis = fadeIn * fadeOut * skyScale;
+        } else {
+          if (comet.hitsSea && !comet.splashed) {
+            comet.splashed = true;
+            comet.splashBornMs = now;
+            pushSplash(comet.endX, comet.endY, 1.45);
+            spawnDroplets(comet.endX, comet.endY);
+            windGust = Math.max(windGust, 0.72);
+            microRipple = Math.max(microRipple, 0.65);
+          }
+          comet.active = false;
+        }
+      }
+
+      if (comet.splashed) {
+        const flashAge = (now - comet.splashBornMs) / 280;
+        if (flashAge >= 0 && flashAge < 1.0) {
+          cometSplashFlash = 1.0 - flashAge;
+        }
+      }
+
+      // Subtle random open-sea water ripple every ~9-16s for living ocean feel
+      if (now >= nextAmbientRippleMs) {
+        nextAmbientRippleMs = now + 9000 + Math.random() * 7000;
+        if (splashes.length === 0) {
+          const rx = 0.16 + Math.random() * 0.68;
+          const ry = 0.19 + Math.random() * 0.13;
+          pushSplash(rx, ry, 0.78);
+        }
+      }
     }
 
     // 4. Update atmospheric cloud drift, dispersive wave phases, grass springs & droplets
@@ -1750,6 +1873,7 @@ export function initPixelLandscape(
     const skyIntervalMs = dayProgress > 0.12 ? 33 : 50; // 30fps for day birds, 20fps for calm night drift
     const shouldRenderSky = skyDirty
       || palChanged
+      || celHoverChanged
       || mouseMovedSky
       || meteorActive
       || (now - lastSkyRenderMs) >= skyIntervalMs;
@@ -1769,6 +1893,7 @@ export function initPixelLandscape(
       gl.uniform1f(skyLoc.uCloudOffset, cloudOffset);
       gl.uniform2f(skyLoc.uMoonPos, cel.moon[0], cel.moon[1]);
       gl.uniform2f(skyLoc.uSunPos, cel.sun[0], cel.sun[1]);
+      gl.uniform1f(skyLoc.uCelestialHover, celestialHover);
 
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -1792,8 +1917,8 @@ export function initPixelLandscape(
     gl.uniform1f(sceneLoc.uWindGust, windGust);
     gl.uniform1f(sceneLoc.uMicroRipple, microRipple);
     gl.uniform1f(sceneLoc.uReducedMotion, reducedMotion ? 1.0 : 0.0);
-    gl.uniform1f(sceneLoc.uIntroProgress, introProgress);
-    gl.uniform3f(sceneLoc.uIntroDrop, introDropX, introDropY, introDropVis);
+    gl.uniform4f(sceneLoc.uComet, cometHeadX, cometHeadY, cometVis, cometSplashFlash);
+    gl.uniform4f(sceneLoc.uCometPath, comet.startX, comet.startY, comet.endX, comet.endY);
     gl.uniform4fv(sceneLoc.uWavePhases, wavePhases);
     gl.uniform1fv(sceneLoc.uGrassBend, grassBendBuf);
     gl.uniform2f(sceneLoc.uMoonPos, cel.moon[0], cel.moon[1]);
@@ -1808,8 +1933,7 @@ export function initPixelLandscape(
     if (!reducedMotion && frameCount > 12 && rawDeltaMs > 4 && rawDeltaMs < 250) {
       frameDeltaEma = frameDeltaEma * 0.9 + rawDeltaMs * 0.1;
       if (
-        introProgress >= 1.0 &&
-        frameCount > 30 &&
+        frameCount > 36 &&
         frameDeltaEma > 28 &&
         resScale > 0.68 &&
         now - lastScaleDropMs > 2500
@@ -1825,10 +1949,25 @@ export function initPixelLandscape(
   let running = true;
   const loop = (now: number) => {
     if (!running || document.hidden) return;
-    renderSingleFrame(now);
     if (!reducedMotion) {
       rafId = requestAnimationFrame(loop);
     }
+
+    // Adaptive FPS pacing: 60fps burst during interaction/transitions, 30fps calm idle
+    // Also caps 120Hz/144Hz monitors to 60fps max so GPU never burns double frames.
+    const isInteractive =
+      comet.active ||
+      dayProgress !== dayTarget ||
+      palLerp < 1 ||
+      (now - lastPointerMoveMs) < 480 ||
+      windGust > 0.04 ||
+      microRipple > 0.04 ||
+      splashes.length > 0 ||
+      Math.abs(celestialHover - celestialHoverTarget) > 0.01;
+    const minIntervalMs = isInteractive ? 15.5 : 32.5;
+    if (now - lastFramePaintMs < minIntervalMs) return;
+    lastFramePaintMs = now;
+    renderSingleFrame(now);
   };
 
   const onVisibility = () => {
@@ -1924,6 +2063,10 @@ export function initPixelLandscape(
       return 'none';
     },
     isOverCelestial,
+    setCelestialHover(hovered: boolean) {
+      celestialHoverTarget = hovered ? 1 : 0;
+      skyDirty = true;
+    },
     destroy() {
       running = false;
       cancelAnimationFrame(rafId);

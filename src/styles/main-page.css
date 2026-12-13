@@ -28,13 +28,16 @@
 :root[data-palette='nile-silt'] {
   color-scheme: dark;
   --bg: #0d0c0b;
-  --panel-bg: rgba(20, 19, 17, 0.88);
+  --boot-sky-top: #080707;
+  --boot-sky-low: #3a261a;
+  --boot-sea: #111b26;
+  --panel-bg: rgba(20, 19, 17, 0.92);
   --panel-solid: #141311;
-  --panel-border: rgba(242, 232, 216, 0.12);
-  --surface: rgba(31, 28, 25, 0.86);
-  --surface-hover: rgba(40, 36, 31, 0.92);
+  --panel-border: rgba(242, 232, 216, 0.13);
+  --surface: rgba(31, 28, 25, 0.9);
+  --surface-hover: rgba(42, 38, 33, 0.95);
   --surface-active: #2c2823;
-  --chip: rgba(32, 29, 25, 0.88);
+  --chip: rgba(32, 29, 25, 0.92);
   --bio-vignette: rgba(11, 10, 9, 0.74);
   --ink: #f3ede4;
   --body: #c4bbb0;
@@ -49,14 +52,17 @@
 :root[data-palette='nile-silt'][data-theme='light'] {
   color-scheme: light;
   --bg: #e8dac2;
-  --panel-bg: rgba(246, 241, 231, 0.92);
+  --boot-sky-top: #96abbc;
+  --boot-sky-low: #f4e6cc;
+  --boot-sea: #3d6073;
+  --panel-bg: rgba(246, 241, 231, 0.95);
   --panel-solid: #f6f1e7;
-  --panel-border: rgba(58, 46, 34, 0.16);
-  --surface: rgba(235, 226, 211, 0.88);
-  --surface-hover: rgba(226, 215, 197, 0.94);
+  --panel-border: rgba(58, 46, 34, 0.17);
+  --surface: rgba(235, 226, 211, 0.92);
+  --surface-hover: rgba(226, 215, 197, 0.96);
   --surface-active: #dcd0bc;
-  --chip: rgba(232, 223, 208, 0.92);
-  --bio-vignette: rgba(246, 241, 231, 0.82);
+  --chip: rgba(232, 223, 208, 0.94);
+  --bio-vignette: rgba(246, 241, 231, 0.84);
   --ink: #1b1612;
   --body: #3a3129;
   --muted: #5d5146;
@@ -69,13 +75,16 @@
 :root[data-palette='deep-moss'] {
   color-scheme: dark;
   --bg: #0b100d;
-  --panel-bg: rgba(17, 24, 20, 0.88);
+  --boot-sky-top: #070b09;
+  --boot-sky-low: #2b3f34;
+  --boot-sea: #0f201f;
+  --panel-bg: rgba(17, 24, 20, 0.92);
   --panel-solid: #111814;
-  --panel-border: rgba(225, 238, 230, 0.12);
-  --surface: rgba(25, 34, 29, 0.86);
-  --surface-hover: rgba(33, 45, 38, 0.92);
+  --panel-border: rgba(225, 238, 230, 0.13);
+  --surface: rgba(25, 34, 29, 0.9);
+  --surface-hover: rgba(34, 46, 39, 0.95);
   --surface-active: #27362e;
-  --chip: rgba(28, 38, 32, 0.88);
+  --chip: rgba(28, 38, 32, 0.92);
   --bio-vignette: rgba(8, 13, 11, 0.74);
   --ink: #eaf0ec;
   --body: #b1bfb6;
@@ -89,14 +98,17 @@
 :root[data-palette='deep-moss'][data-theme='light'] {
   color-scheme: light;
   --bg: #dce8e0;
-  --panel-bg: rgba(243, 247, 243, 0.92);
+  --boot-sky-top: #80a69d;
+  --boot-sky-low: #e6efe6;
+  --boot-sea: #355e5a;
+  --panel-bg: rgba(243, 247, 243, 0.95);
   --panel-solid: #f3f7f3;
-  --panel-border: rgba(25, 43, 33, 0.16);
-  --surface: rgba(226, 235, 228, 0.88);
-  --surface-hover: rgba(214, 226, 217, 0.94);
+  --panel-border: rgba(25, 43, 33, 0.17);
+  --surface: rgba(226, 235, 228, 0.92);
+  --surface-hover: rgba(214, 226, 217, 0.96);
   --surface-active: #ccdcd0;
-  --chip: rgba(223, 233, 225, 0.92);
-  --bio-vignette: rgba(243, 247, 243, 0.82);
+  --chip: rgba(223, 233, 225, 0.94);
+  --bio-vignette: rgba(243, 247, 243, 0.84);
   --ink: #131c16;
   --body: #2f4036;
   --muted: #4f6357;
@@ -109,13 +121,16 @@
 :root[data-palette='basalt'] {
   color-scheme: dark;
   --bg: #0e0c0c;
-  --panel-bg: rgba(22, 20, 19, 0.88);
+  --boot-sky-top: #090809;
+  --boot-sky-low: #532d23;
+  --boot-sea: #131b26;
+  --panel-bg: rgba(22, 20, 19, 0.92);
   --panel-solid: #161413;
-  --panel-border: rgba(245, 234, 228, 0.12);
-  --surface: rgba(32, 28, 27, 0.86);
-  --surface-hover: rgba(42, 37, 35, 0.92);
+  --panel-border: rgba(245, 234, 228, 0.13);
+  --surface: rgba(32, 28, 27, 0.9);
+  --surface-hover: rgba(43, 38, 36, 0.95);
   --surface-active: #302a28;
-  --chip: rgba(35, 30, 29, 0.88);
+  --chip: rgba(35, 30, 29, 0.92);
   --bio-vignette: rgba(12, 10, 10, 0.74);
   --ink: #f2ede8;
   --body: #bfb8b0;
@@ -129,14 +144,17 @@
 :root[data-palette='basalt'][data-theme='light'] {
   color-scheme: light;
   --bg: #eeddd4;
-  --panel-bg: rgba(248, 243, 239, 0.92);
+  --boot-sky-top: #9e8e94;
+  --boot-sky-low: #f4e4da;
+  --boot-sea: #3f5868;
+  --panel-bg: rgba(248, 243, 239, 0.95);
   --panel-solid: #f8f3ef;
-  --panel-border: rgba(45, 28, 23, 0.16);
-  --surface: rgba(238, 229, 222, 0.88);
-  --surface-hover: rgba(229, 218, 210, 0.94);
+  --panel-border: rgba(45, 28, 23, 0.17);
+  --surface: rgba(238, 229, 222, 0.92);
+  --surface-hover: rgba(229, 218, 210, 0.96);
   --surface-active: #dfd2c8;
-  --chip: rgba(235, 226, 219, 0.92);
-  --bio-vignette: rgba(248, 243, 239, 0.82);
+  --chip: rgba(235, 226, 219, 0.94);
+  --bio-vignette: rgba(248, 243, 239, 0.84);
   --ink: #1a1514;
   --body: #3f3431;
   --muted: #62544f;
@@ -149,13 +167,16 @@
 :root[data-palette='nocturne'] {
   color-scheme: dark;
   --bg: #0a0d14;
-  --panel-bg: rgba(18, 22, 30, 0.88);
+  --boot-sky-top: #070a10;
+  --boot-sky-low: #26384e;
+  --boot-sea: #112030;
+  --panel-bg: rgba(18, 22, 30, 0.92);
   --panel-solid: #12161e;
-  --panel-border: rgba(228, 236, 248, 0.13);
-  --surface: rgba(25, 31, 42, 0.86);
-  --surface-hover: rgba(34, 42, 56, 0.92);
+  --panel-border: rgba(228, 236, 248, 0.14);
+  --surface: rgba(25, 31, 42, 0.9);
+  --surface-hover: rgba(35, 43, 58, 0.95);
   --surface-active: #273142;
-  --chip: rgba(28, 35, 47, 0.88);
+  --chip: rgba(28, 35, 47, 0.92);
   --bio-vignette: rgba(8, 11, 18, 0.74);
   --ink: #eef2f8;
   --body: #b2bccd;
@@ -169,14 +190,17 @@
 :root[data-palette='nocturne'][data-theme='light'] {
   color-scheme: light;
   --bg: #dce6f2;
-  --panel-bg: rgba(243, 247, 251, 0.92);
+  --boot-sky-top: #749bc4;
+  --boot-sky-low: #e4eef7;
+  --boot-sea: #355c80;
+  --panel-bg: rgba(243, 247, 251, 0.95);
   --panel-solid: #f3f7fb;
-  --panel-border: rgba(24, 34, 50, 0.16);
-  --surface: rgba(226, 234, 243, 0.88);
-  --surface-hover: rgba(214, 225, 237, 0.94);
+  --panel-border: rgba(24, 34, 50, 0.17);
+  --surface: rgba(226, 234, 243, 0.92);
+  --surface-hover: rgba(214, 225, 237, 0.96);
   --surface-active: #cbd9e8;
-  --chip: rgba(223, 232, 242, 0.92);
-  --bio-vignette: rgba(243, 247, 251, 0.84);
+  --chip: rgba(223, 232, 242, 0.94);
+  --bio-vignette: rgba(243, 247, 251, 0.86);
   --ink: #131822;
   --body: #313c4f;
   --muted: #515e74;
@@ -262,6 +286,13 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
   z-index: 0;
   display: block;
   pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    var(--boot-sky-top) 0%,
+    var(--boot-sky-low) 62%,
+    var(--boot-sea) 64%,
+    var(--bg) 100%
+  );
   image-rendering: pixelated;
   image-rendering: crisp-edges;
 }
@@ -350,8 +381,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
   corner-shape: squircle;
   background: var(--panel-bg);
   border: 1px solid var(--panel-border);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
 }
 
 .dock-morph-btn {
@@ -472,13 +502,12 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
   corner-shape: squircle;
   background: var(--panel-bg);
   border: 1px solid var(--panel-border);
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.26);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.05);
   display: flex;
   flex-direction: column;
   gap: 0.2rem;
   opacity: 0;
+  visibility: hidden;
   pointer-events: none;
 }
 
@@ -487,6 +516,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 }
 
 .palette-popover[data-open='true'] {
+  visibility: visible;
   pointer-events: auto;
 }
 
@@ -534,7 +564,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 }
 
 /* -----------------------------------------------------------------------------
-   Left Column (35% — Compact Identity Rail + Atmospheric Readability Vignette)
+   Left Column (35% — Compact Identity Rail Over Unobstructed Sky & Sea)
    -------------------------------------------------------------------------- */
 
 .identity-col {
@@ -544,22 +574,17 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
   flex-direction: column;
   overflow: visible;
   z-index: 6;
+  text-shadow:
+    0 1px 2px rgba(6, 5, 4, 0.92),
+    0 0 8px rgba(6, 5, 4, 0.76),
+    0 2px 16px rgba(6, 5, 4, 0.5);
 }
 
-/* Seamless atmospheric vignette (zero box edges) keeping text razor-sharp over sky & sea */
-.identity-col::before {
-  content: '';
-  position: absolute;
-  inset: -4.75rem -4.5rem;
-  background: radial-gradient(
-    ellipse closest-side at center,
-    var(--bio-vignette) 34%,
-    color-mix(in srgb, var(--bio-vignette) 88%, transparent) 60%,
-    color-mix(in srgb, var(--bio-vignette) 50%, transparent) 85%,
-    transparent 100%
-  );
-  pointer-events: none;
-  z-index: -1;
+:root[data-theme='light'] .identity-col {
+  text-shadow:
+    0 1px 2px rgba(246, 241, 231, 0.96),
+    0 0 8px rgba(246, 241, 231, 0.86),
+    0 2px 14px rgba(246, 241, 231, 0.65);
 }
 
 .id-head {
@@ -602,24 +627,25 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 
 .id-role {
   font-size: 0.82rem;
-  color: var(--muted);
+  color: var(--body);
+  opacity: 0.94;
   text-transform: lowercase;
 }
 
 .bio-primary {
   margin-top: 1.25rem;
   font-size: 1rem;
-  font-weight: 400;
-  line-height: 1.55;
+  font-weight: 500;
+  line-height: 1.56;
   color: var(--ink);
 }
 
 .bio-secondary {
   margin-top: 0.75rem;
   font-size: 13px;
-  line-height: 1.58;
-  color: var(--body);
-  opacity: 0.86;
+  line-height: 1.62;
+  color: color-mix(in srgb, var(--ink) 86%, var(--body));
+  opacity: 0.96;
 }
 
 .cta-row {
@@ -641,9 +667,37 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
   font-size: 0.75rem;
   font-weight: 500;
   text-transform: lowercase;
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
   transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.copy-icon-wrap {
+  position: relative;
+  display: inline-flex;
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+}
+
+.copy-icon {
+  position: absolute;
+  inset: 0;
+  transition: opacity 150ms ease, transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.copy-icon--check {
+  opacity: 0;
+  transform: scale(0.65);
+}
+
+.cta-btn--secondary.is-copied .copy-icon--copy {
+  opacity: 0;
+  transform: scale(0.65);
+}
+
+.cta-btn--secondary.is-copied .copy-icon--check {
+  opacity: 1;
+  transform: scale(1);
 }
 
 .cta-btn--primary {
@@ -718,7 +772,10 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
   overflow: visible;
   pointer-events: none;
   z-index: 0;
-  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.24));
+}
+
+.morph-btn[data-morph-active='true'] .morph-svg {
+  filter: drop-shadow(0 6px 12px rgba(0, 0, 0, 0.22));
 }
 
 .morph-path {
@@ -807,9 +864,24 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
   z-index: 0;
   pointer-events: none;
   background: var(--panel-bg);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
-  will-change: clip-path;
+}
+
+.panel-unified-bg::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    360px circle at var(--mx, 50%) var(--my, 50%),
+    color-mix(in srgb, var(--accent) 8%, transparent),
+    transparent 68%
+  );
+  transition: opacity 220ms ease;
+}
+
+.panel-col:hover .panel-unified-bg::after {
+  opacity: 1;
 }
 
 .panel-unified-outline {
@@ -862,12 +934,25 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
   transition: color 140ms ease, background-color 140ms ease;
 }
 
+.tab-btn:not([aria-selected='true']) {
+  background: color-mix(in srgb, var(--panel-solid) 48%, transparent);
+}
+
+:root[data-theme='light'] .tab-btn:not([aria-selected='true']) {
+  background: color-mix(in srgb, var(--panel-solid) 76%, transparent);
+  color: var(--body);
+}
+
 .tab-btn:hover {
   color: var(--ink);
 }
 
 .tab-btn:not([aria-selected='true']):hover {
-  background: color-mix(in srgb, var(--panel-bg) 42%, transparent);
+  background: color-mix(in srgb, var(--panel-solid) 74%, transparent);
+}
+
+:root[data-theme='light'] .tab-btn:not([aria-selected='true']):hover {
+  background: color-mix(in srgb, var(--panel-solid) 90%, transparent);
 }
 
 .tab-btn[aria-selected='true'] {
@@ -941,13 +1026,27 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 }
 
 .drum-stage {
+  position: relative;
   width: 100%;
   height: 100%;
   display: flex;
   flex-direction: column;
-  justify-content: center;
+  justify-content: flex-start;
   gap: 0.45rem;
-  padding: 0.75rem 0.55rem;
+  padding: 1.15rem 0.65rem 0.75rem 0.85rem;
+}
+
+.drum-active-bar {
+  position: absolute;
+  inset-inline-start: 0.32rem;
+  top: 0;
+  width: 2.5px;
+  height: 32px;
+  border-radius: 999px;
+  background: var(--accent);
+  pointer-events: none;
+  transform: translate3d(0, var(--bar-y, 1.85rem), 0);
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .drum-item {
@@ -1380,22 +1479,24 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 }
 
 .stack-card {
+  position: relative;
   min-width: 0;
   padding: 0.95rem 1.05rem;
   border-radius: 13px;
   corner-shape: squircle;
-  background: color-mix(in srgb, var(--surface) 72%, transparent);
+  background: color-mix(in srgb, var(--surface) 74%, transparent);
   border: 1px solid var(--panel-border);
   display: flex;
   flex-direction: column;
   justify-content: flex-start;
   gap: 0.7rem;
-  transition: border-color 160ms ease, background-color 160ms ease;
+  transition: border-color 160ms ease, background-color 160ms ease, transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .stack-card:hover {
-  border-color: color-mix(in srgb, var(--accent) 34%, var(--panel-border));
+  border-color: color-mix(in srgb, var(--accent) 36%, var(--panel-border));
   background: var(--surface);
+  transform: translate3d(0, -1.5px, 0);
 }
 
 .stack-card__head {
@@ -1527,7 +1628,10 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
     inset-inline-end: auto;
     left: 50%;
     transform: translateX(-50%);
-    filter: drop-shadow(0 8px 16px rgba(0, 0, 0, 0.28));
+  }
+
+  .dock-morph-btn[data-morph-active='true'] .dock-morph-svg {
+    filter: drop-shadow(0 8px 14px rgba(0, 0, 0, 0.24));
   }
 
   [dir='rtl'] .dock-morph-svg {
@@ -1581,10 +1685,6 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
     gap: 2rem;
   }
 
-  .identity-col::before {
-    inset: -3rem -4rem;
-  }
-
   .tabs-bar {
     gap: 0.2rem;
     padding-inline: 1.1rem;
@@ -1634,10 +1734,14 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
     flex-direction: row;
     justify-content: flex-start;
     align-items: center;
-    padding-inline: 0.75rem;
+    padding: 0.75rem;
     overflow-x: auto;
     overscroll-behavior-x: contain;
     scrollbar-width: thin;
+  }
+
+  .drum-active-bar {
+    display: none;
   }
 
   .drum-item {
